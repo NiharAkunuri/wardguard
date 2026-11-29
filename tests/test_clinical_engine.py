@@ -115,6 +115,28 @@ def test_hinglish_parser():
     assert f["skin_status"] == "COLD_CLAMMY" and set(f["abdomen_flags"]) == {"guarding", "rigidity"}
 
 
+def test_parser_understands_sarvam_translated_english():
+    # Real saaras:v4 translate output for a Hinglish turn ("hosh mein hai", "thandi aur chipchipi").
+    t = ("Bed C14, BP 92/60, pulse 118, fever 38.9, guarding and rigidity in the abdomen, skin is cold and moist. "
+         "Respiratory rate is 22, SPO2 is 96 on room air. The patient is conscious.")
+    r = e.parse_transcript(t)
+    assert r.mentioned_bed == "C-14"
+    assert not e.missing_fields("CASUALTY", r.fields)
+    assert r.fields["consciousness_acvpu"] == "A" and r.fields["skin_status"] == "COLD_CLAMMY"
+    assert e.compute_news2(r.fields)[0] == 7
+    assert e.parse_transcript("The patient is unconscious").fields["consciousness_acvpu"] == "U"
+    assert e.parse_transcript("patient is not conscious").fields["consciousness_acvpu"] == "U"
+
+
+def test_sarvam_tts_request_matches_docs():
+    from app import voice_service as v
+    body = v.tts_body("hello", "hi-IN", "bulbul:v4-flash", "shubh_enhi_ads")
+    assert body == {"text": "hello", "language_code": "hi-IN", "model": "bulbul:v4-flash", "speaker": "shubh_enhi_ads"}
+    # each model is paired with its own speaker (v3 names are rejected by v4-flash and vice versa)
+    assert v.tts_attempts("bulbul:v4-flash", None) == [("bulbul:v4-flash", "shubh_enhi_ads"), ("bulbul:v3", "shubh")]
+    assert v.tts_attempts("bulbul:v4-flash", "simran_en_customer")[0] == ("bulbul:v4-flash", "simran_en_customer")
+
+
 def test_postop_parser_and_number_words():
     f = e.parse_transcript("drain output 250 ml, NG tube 450 ml, urine output 90 ml, calf swelling").fields
     assert (f["drain_output_ml"], f["ng_output_ml"], f["urine_output_6h_ml"], f["dvt_signs"]) == (250, 450, 90, True)
@@ -202,7 +224,7 @@ def test_seeded_scores_match_engine(client):
     beds = {b["bed_id"]: b for b in client.get("/api/beds").json()}
     assert beds["C-08"]["latest_news2"] == 4 and beds["C-08"]["risk_level"] == "AMBER"
     assert beds["C-03"]["latest_news2"] == 1 and beds["P-19"]["latest_news2"] == 0
-    assert beds["P-15"]["status"] == "DISCHARGE_READY"
+    assert all(b["status"] == "ADMITTED" for b in beds.values())
 
 
 def _run(client, bed_id):
@@ -233,18 +255,35 @@ def test_scenario_2_postop_p22_red(client):
     assert t3["status"] == "confirmed"
 
 
-def test_scenario_3_discharge_p15_pdf(client):
-    assert client.get("/api/beds/P-15/discharge-pdf").status_code == 409
+def test_scenario_3_general_c08_amber(client):
+    t1, t2, t3 = _run(client, "C-08")
+    assert t1["status"] == "need_more" and "blood pressure" in t1["talkback"]
+    a = t2["assessment"]
+    assert a["news2"] == 6 and a["qsofa"] == 1 and a["risk"] == "AMBER" and "urgent-response" in a["teaching_pearl"]
+    assert t3["status"] == "confirmed" and t3["escalation_id"]
+    assert client.get("/api/escalations?bed_id=C-08").json()[0]["severity"] == "AMBER"
+
+
+def test_scenario_4_postop_p15_green_no_escalation(client):
     t1, t2, t3 = _run(client, "P-15")
-    assert t2["status"] == "awaiting_confirm" and t3["status"] == "confirmed"
-    r = client.get("/api/beds/P-15/discharge-pdf")
-    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf" and r.content[:4] == b"%PDF"
-    assert client.get("/api/audit").json()[0]["action_type"] == "DISCHARGE_PDF_GENERATED"
-    fam = client.get("/api/beds/P-15/family-script?lang=kn-IN").json()
-    assert fam["source"] == "offline_pretranslated" and fam["language"] == "kn-IN" and "Lakshmi Narayanan" in fam["text"]
-    assert client.get("/api/beds/P-15/family-script?lang=mr-IN").json()["source"] == "english_fallback"
+    a = t2["assessment"]
+    assert a["news2"] == 0 and a["risk"] == "GREEN" and not a["aki_flag"]
+    assert t3["status"] == "confirmed" and t3["escalation_id"] is None
+    assert client.get("/api/escalations?bed_id=P-15").json() == []
     snap = client.get("/api/db/snapshot").json()
-    assert snap["tables"]["beds"]["count"] == 6 and snap["tables"]["clinical_entries"]["count"] >= 5
+    assert snap["tables"]["beds"]["count"] == 6
+
+
+def test_discharge_is_not_available(client):
+    r = client.post("/api/rounds/turn", json={"bed_id": "P-15", "scenario_mode": "DISCHARGE", "transcript": "pulse 80"})
+    assert r.status_code == 422
+    assert client.get("/api/beds/P-15/discharge-pdf").status_code == 404
+
+
+def test_spoken_bed_numbers_keep_leading_zero():
+    assert e.parse_transcript("Bed C-08 pulse 90").mentioned_bed == "C-08"
+    assert e.parse_transcript("bed c 3 pulse 90").mentioned_bed == "C-03"
+    assert e.parse_transcript("Bed P 22 pulse 90").mentioned_bed == "P-22"
 
 
 def test_bed_mismatch_is_rejected(client):

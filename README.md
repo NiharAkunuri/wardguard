@@ -9,7 +9,7 @@ WardGuard helps a junior doctor on an Indian hospital ward turn a spoken bedside
 5. escalates AMBER/RED beds to the senior with an **ISBAR** card, and
 6. writes everything to SQLite in a single transaction, with an audit trail.
 
-For discharges it produces a hospital-style **PDF summary** and **take-home audio for the family in their own language**.
+It covers two ward settings: **Casualty / General** and **Post-Op**. A discharge workflow is planned for a later version.
 
 > Built for Scaler × Wispr Flow "India Runs on Voice", Round 2: Healthcare Access.
 
@@ -54,7 +54,6 @@ Use Chrome or Edge for live mic input; Firefox has no Web Speech recognition. Yo
 |---|---|---|
 | Speech → text | Browser `webkitSpeechRecognition` (en-IN) | Mic audio is converted to 16 kHz WAV, sent to `POST /api/voice/stt`, then to Sarvam `saaras:v4` with `mode=translate` (any Indian language comes back as English) |
 | Talkback voice | Browser `speechSynthesis` | Sarvam `bulbul:v4-flash`. For a non-English language, the talkback is translated with Sarvam Translate first |
-| Family discharge audio | Pre-translated offline scripts for EN, HI, KN, TA, TE | Same 5, plus Sarvam Translate for MR, BN, GU, ML, PA |
 
 The key never reaches the browser. If any Sarvam call fails, the app falls back to the browser voice and the ward round carries on. Every Sarvam endpoint returns HTTP 200 with `{"status":"key_not_set"}` when no key is set.
 
@@ -72,7 +71,7 @@ The key never reaches the browser. If any Sarvam call fails, the app falls back 
 
 ---
 
-## The 3 spoken demo scripts
+## The 4 spoken demo scripts
 
 You can read these aloud with the mic, type them, or play them with **▶ Simulate Turn 1 → 2 → 3**.
 
@@ -89,10 +88,17 @@ You can read these aloud with the mic, type them, or play them with **▶ Simula
    → NEWS2 is only **3**, but **Wells DVT HIGH + AKI oliguria + high drain** makes 3 post-op red flags, so the bed is **RED**.
 3. *"Confirm"*
 
-### Scenario 3: Discharge, Bed P-15 (Lakshmi Narayanan, 71F, Day 3 post hip replacement)
-1. *"Discharge Bed P-15. Final diagnosis right hip osteoarthritis. Procedure right total hip replacement. Course uneventful, mobilising with walker."*
-2. *"Discharge medications paracetamol 650 mg thrice daily for 5 days, enoxaparin 40 mg once daily for 14 days, calcium and vitamin D once daily. Vitals BP 128 by 78, pulse 80, resp rate 16, sats 98 on room air, temp 36.8, alert."*
-3. *"Confirm"* → **Download Clinical Discharge Summary PDF** and **Play Family Take-Home Audio**. Pick Kannada, Tamil, Telugu or Hindi in the top bar first.
+### Scenario 3: General medical, Bed C-08 (Suresh Gowda, 67M, pneumonia). Ends AMBER.
+1. *"Bed C-08, resp rate 22, sats 94 on 2 litres oxygen, pulse 96"*
+2. *"BP 118 by 74, temp 37.9, patient is alert"* → NEWS2 **6** (supplemental oxygen alone adds 2), qSOFA 1, so the bed is **AMBER**: review within 1 hour.
+3. *"Confirm"*
+
+### Scenario 4: Post-Op, Bed P-15 (Lakshmi Narayanan, 71F, Day 3 post hip replacement). Stays GREEN.
+1. *"Bed P-15, BP 130 by 80, pulse 82, resp rate 16, sats 97 on room air"*
+2. *"Temp 36.9, patient is alert, urine output 400 ml in 6 hours, no calf swelling, drain output 40 ml"* → NEWS2 **0**, **GREEN**.
+3. *"Confirm"* → logged to HIS with **no escalation**.
+
+A printable pack of all scenarios and safety checks is in `exhibits/04_scenario_pack.html`.
 
 **Safety demo:** press **⚠ Misheard vital** (*"sats 9 on room air"*). It is rejected with a spoken re-check, nothing enters `clinical_entries`, and a `VALIDATION_REJECTED` row appears in the audit log and on the dashboard.
 
@@ -125,15 +131,14 @@ Mic ─▶ STT (browser or Sarvam saaras:v4 translate) ─▶ text
 ## Repository layout
 
 ```
-app/main.py             FastAPI routes, voice proxy, PDF stream, static pages
-app/clinical_engine.py  parser, NEWS2/qSOFA/Wells/AKI, risk tree, talkback, ISBAR, pearls, family scripts
+app/main.py             FastAPI routes, voice proxy, static pages
+app/clinical_engine.py  parser, NEWS2/qSOFA/Wells/AKI, risk tree, talkback, ISBAR, pearls, demo scripts
 app/schemas.py          Pydantic v2 models + physiological ranges
 app/database.py         SQLite schema (CHECK/FK), seed, reset, atomic confirm transaction
 app/voice_service.py    Sarvam STT / TTS / Translate with key_not_set handling and model fallbacks
-app/pdf_generator.py    ReportLab discharge summary with tamper-evident SHA-256 audit footer
-app/static/index.html   ward UI: bed board, voice panel, scores, ISBAR, discharge, audit log
+app/static/index.html   ward UI: bed board, voice panel, scores, ISBAR, audit log
 app/static/dashboard.html  live view of all 4 tables with row/cell change highlighting
-tests/                  pytest: scoring maths, DB sanctity, zero-key boot, all 3 scenarios
+tests/                  pytest: scoring maths, DB sanctity, zero-key boot, all 4 scenarios
 exhibits/               explainer + design mockups made before the build
 ```
 

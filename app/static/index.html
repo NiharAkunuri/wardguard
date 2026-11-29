@@ -152,7 +152,7 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
   <div class="ws">
     <div class="card">
       <div class="pt"><div><b id="pName">—</b><div class="hint" id="pMeta"></div></div><span class="allergy" id="pAllergy"></span></div>
-      <div class="modes" id="modes"><button data-m="CASUALTY">Casualty / General</button><button data-m="POST_OP">Post-Op</button><button data-m="DISCHARGE">Discharge</button></div>
+      <div class="modes" id="modes"><button data-m="CASUALTY">Casualty / General</button><button data-m="POST_OP">Post-Op</button></div>
       <div class="engine" id="engine" role="radiogroup" aria-label="Voice input engine">
         <span class="hint">Voice input:</span>
         <button data-e="browser" role="radio">🌐 Browser mic</button>
@@ -186,11 +186,6 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
         <div class="pearl hidden" id="pearl"></div>
       </div>
       <div class="isbar hidden" id="isbar"></div>
-      <div class="card hidden" id="discharge">
-        <h3>Clinical discharge</h3>
-        <p style="margin:0 0 10px;font-size:13.5px" id="disText"></p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="pdfBtn">⬇ Download Clinical Discharge Summary PDF</button><button class="btn ghost" id="audioBtn">🔊 Play Family Take-Home Audio</button></div>
-      </div>
       <div class="card">
         <h3>Hospital HIS / EMR audit log <span style="font-weight:500;text-transform:none;letter-spacing:0">· live from wardguard.db</span></h3>
         <div class="tw"><table><thead><tr><th>#</th><th>Time (UTC)</th><th>Bed</th><th>Action</th><th>Voice</th></tr></thead><tbody id="audit"></tbody></table></div>
@@ -260,7 +255,7 @@ function updateMicHint(){
 }
 
 // ---------------- board
-function defaultMode(b){return b.status==='DISCHARGE_READY'||b.status==='DISCHARGED'?'DISCHARGE':b.ward_type}
+function defaultMode(b){return b.ward_type}
 async function loadBeds(){S.beds=await api('/api/beds');renderBoard()}
 function renderBoard(){
   const el=$('board');el.innerHTML='';
@@ -289,7 +284,7 @@ function renderWorkspace(){
   $('pMeta').textContent=`${b.ward_type==='CASUALTY'?'Casualty':'Post-Op'} · ${b.admitting_diagnosis} · admitted ${b.admission_date}`;
   const al=$('pAllergy');al.textContent=b.allergies==='None'?'No known allergies':'⚠ Allergy: '+b.allergies;al.className='allergy'+(b.allergies==='None'?' none':'');
   document.querySelectorAll('#modes button').forEach(x=>x.classList.toggle('on',x.dataset.m===mode()));
-  renderSim();renderScores();renderIsbar();renderDischarge();
+  renderSim();renderScores();renderIsbar();
   const r=S.resp[S.sel];$('confirmRow').classList.toggle('hidden',!(r&&r.status==='awaiting_confirm'));
 }
 document.querySelectorAll('#modes button').forEach(x=>x.onclick=()=>{S.mode[S.sel]=x.dataset.m;S.resp[S.sel]=null;api('/api/rounds/cancel',{method:'POST',body:JSON.stringify({bed_id:S.sel})});renderWorkspace()});
@@ -323,12 +318,6 @@ function renderIsbar(){
   el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b style="color:var(--${x.severity==='RED'?'red':'amber'})">🚨 ISBAR senior escalation · ${x.severity}</b><span class="tag ${x.severity}">#${x.escalation_id} · ${x.created_at.slice(11,16)} UTC</span></div><dl>${Object.entries(x.isbar_payload).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl><div style="font-size:12.5px;margin-bottom:8px"><b>Pending labs:</b> ${x.pending_labs.map(esc).join(' · ')}</div>${x.acknowledged?'<b style="color:var(--green)">✓ Acknowledged by senior</b>':`<button class="btn red" id="ackBtn">Acknowledge (Senior)</button>`}`;
   const btn=$('ackBtn');if(btn)btn.onclick=async()=>{btn.disabled=true;await api(`/api/escalations/${x.escalation_id}/ack`,{method:'POST'});toast('Escalation acknowledged');refresh()};
 }
-function renderDischarge(){
-  const show=mode()==='DISCHARGE',b=S.detail.bed,ready=b.status==='DISCHARGED';
-  $('discharge').classList.toggle('hidden',!show);
-  $('disText').innerHTML=ready?`Summary ready for <b>${esc(b.patient_name)}</b>. Family audio plays in the language chosen in the top bar.`:'Complete the 3-turn discharge round (diagnosis, procedure, course → meds and vitals → confirm) to unlock the PDF and family audio.';
-  $('pdfBtn').disabled=$('audioBtn').disabled=!ready;
-}
 
 // ---------------- conversation
 function say(cls,who,txt){(S.convo[S.sel]=S.convo[S.sel]||[]).push({cls,who,txt});renderConvo()}
@@ -344,7 +333,7 @@ async function sendTurn(text,who='Doctor'){
   let r;
   try{r=await api('/api/rounds/turn',{method:'POST',body:JSON.stringify({bed_id:S.sel,scenario_mode:mode(),transcript:text,language:lang()})})}
   catch(e){say('bad','Error',e.message);return}
-  const cls={rejected:'bad',discharge_blocked:'bad',error:'bad',confirmed:'ok'}[r.status]||'ai';
+  const cls={rejected:'bad',error:'bad',confirmed:'ok'}[r.status]||'ai';
   say(cls,'WardGuard · '+r.status.replace('_',' '),r.talkback);
   speak(r.talkback);
   S.resp[S.sel]=r.status==='cancelled'?null:r;
@@ -385,31 +374,20 @@ function browserSpeak(text,l){
     const v=speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')===l)||speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')==='en-IN');if(v)u.voice=v;
     speechSynthesis.speak(u);return true}catch(e){return false}
 }
-function hasBrowserVoice(l){try{return speechSynthesis.getVoices().some(v=>v.lang.replace('_','-')===l)}catch(e){return false}}
 async function speak(text,{force=false,language=null,translate=true}={}){
   if(!force&&!$('talkback').checked)return;
   const l=language||lang();
   if(S.config.sarvam_configured){
     try{const r=await api('/api/voice/tts',{method:'POST',body:JSON.stringify({text,language:l,translate:translate&&ttsLang(l)!=='en-IN'})});
-      if(r.status==='ok'){if(audioEl)audioEl.pause();audioEl=new Audio('data:audio/wav;base64,'+r.audio_base64);await audioEl.play().catch(()=>{});return}
-      toast('Sarvam TTS: '+(r.message||r.status)+'. Using browser voice.')}catch(e){}
+      if(r.status==='ok'){
+        $('ttsHint').textContent=`Talkback voice: Sarvam ${r.model}${r.speaker?' · '+r.speaker:''} ✓`;$('ttsHint').style.color='';
+        if(audioEl)audioEl.pause();audioEl=new Audio('data:audio/wav;base64,'+r.audio_base64);
+        await audioEl.play().catch(()=>{$('ttsHint').textContent='Sarvam audio blocked by the browser: click anywhere on the page once, then retry.'});return}
+      $('ttsHint').textContent='⚠ Sarvam TTS failed, using browser voice. Sarvam said: '+(r.message||r.status);$('ttsHint').style.color='var(--red)';
+    }catch(e){$('ttsHint').textContent='⚠ Sarvam TTS unreachable, using browser voice.';$('ttsHint').style.color='var(--red)'}
   }
   browserSpeak(text,language?ttsLang(l):'en-IN');
 }
-
-// ---------------- discharge outputs
-$('pdfBtn').onclick=async()=>{
-  const r=await fetch(`/api/beds/${S.sel}/discharge-pdf`);
-  if(!r.ok){const j=await r.json().catch(()=>({}));toast(j.message||'PDF not ready');return}
-  const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=`WardGuard_Discharge_${S.sel}.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(url),4000);
-  toast('PDF generated and logged to HIS');loadAudit();
-};
-$('audioBtn').onclick=async()=>{
-  const r=await api(`/api/beds/${S.sel}/family-script?lang=${encodeURIComponent(lang())}`);
-  say('ai',`Family audio · ${r.language} · ${r.source.replace(/_/g,' ')}`,r.text+(r.note?`\n(${r.note})`:''));
-  if(!S.config.sarvam_configured&&r.language!=='en-IN'&&!hasBrowserVoice(r.language))toast(`No ${r.language} voice installed in this browser. Text shown; add a Sarvam key for audio.`);
-  speak(r.text,{force:true,language:r.language,translate:false});
-};
 
 // ---------------- microphone
 let rec=null,recText='',mediaRec=null,chunks=[],holding=false;
@@ -459,7 +437,7 @@ async function startRecorder(){
       try{const wav=await toWav16k(new Blob(chunks,{type:mediaRec.mimeType}));const fd=new FormData();fd.append('audio',wav,'turn.wav');fd.append('language',lang());
         const r=await api('/api/voice/stt',{method:'POST',body:fd});
         if(r.status==='ok'&&r.transcript){await sendTurn(r.transcript,`Doctor (Sarvam ${r.model})`);refresh()}
-        else toast('Sarvam STT: '+(r.message||'no speech detected'));
+        else{const m='Sarvam STT: '+(r.message||'no speech detected');toast(m);say('bad','Voice engine',m)}
       }catch(e){toast('Recording failed: '+e.message)}finally{mic.classList.remove('busy')}};
     mediaRec.start();
     if(!holding)mediaRec.stop();

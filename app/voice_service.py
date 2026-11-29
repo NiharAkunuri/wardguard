@@ -10,12 +10,17 @@ Design rules
 """
 from __future__ import annotations
 
+import json
+import logging
 import os
 from typing import Dict, List, Optional, Tuple
 
 import httpx
 
+log = logging.getLogger("wardguard.sarvam")
 BASE = "https://api.sarvam.ai"
+# Documented defaults (docs.sarvam.ai, Nov 2026). Speakers are model-specific: a v3 name is a 400 on v4-flash.
+DEFAULT_SPEAKER = {"bulbul:v4-flash": "shubh_enhi_ads", "bulbul:v3": "shubh"}
 KEY_NOT_SET = {"status": "key_not_set", "message": "Sarvam API key not set — using local browser voice fallback."}
 
 STT_KEYTERMS = ["NEWS2", "qSOFA", "GCS", "SpO2", "room air", "guarding", "rigidity", "distension", "free fluid",
@@ -88,11 +93,13 @@ async def speech_to_text(audio: bytes, filename: str, content_type: str, languag
     last = ""
     async with httpx.AsyncClient(timeout=30) as client:
         for model in models:
-            base = {"model": model, "mode": "translate"}
-            if language in SARVAM_LANGS:
-                base["language_code"] = language
-            # First try with clinical vocabulary hints; retry plain if the API rejects the extra field.
-            for extra in ({"prompt": "Clinical ward round. Terms: " + ", ".join(STT_KEYTERMS)}, {}):
+            # translate mode returns English whatever was spoken. Doctors code-mix, so let Sarvam
+            # auto-detect ("unknown") unless a specific Indian language is selected in the UI.
+            base = {"model": model, "mode": "translate",
+                    "language_code": language if language in SARVAM_LANGS and language != "en-IN" else "unknown"}
+            # keyterms (saaras:v4 only) boosts clinical vocabulary; retry without it if the API rejects it.
+            extras = [{"keyterms": json.dumps(STT_KEYTERMS)}, {}] if model.startswith("saaras:v4") else [{}]
+            for extra in extras:
                 r = await client.post(f"{BASE}/speech-to-text", headers=_headers(key),
                                       data={**base, **extra}, files={"file": (filename, audio, content_type)})
                 if r.status_code == 200:
@@ -100,6 +107,7 @@ async def speech_to_text(audio: bytes, filename: str, content_type: str, languag
                     return {"status": "ok", "transcript": j.get("transcript", ""), "model": model,
                             "detected_language": j.get("language_code")}
                 last = _err(r)
+                log.warning("Sarvam STT %s %s failed: %s", model, "with keyterms" if extra else "", last)
                 if r.status_code in (401, 403, 429):
                     return {"status": "error", "message": last}
     return {"status": "error", "message": last}
@@ -120,6 +128,7 @@ async def translate(text: str, target: str) -> Dict:
             if r.status_code == 200:
                 return {"status": "ok", "translated_text": r.json().get("translated_text", text), "model": model}
             last = _err(r)
+            log.warning("Sarvam Translate %s failed: %s", model, last)
             if r.status_code in (401, 403, 429):
                 break
     return {"status": "error", "message": last}
@@ -130,23 +139,38 @@ async def text_to_speech(text: str, language: str) -> Dict:
     if not key:
         return dict(KEY_NOT_SET)
     lang = tts_lang(language)
-    speaker = os.environ.get("SARVAM_TTS_SPEAKER") or None
-    attempts: List[Tuple[str, str]] = [(tts_model(), "target_language_code"), (tts_model(), "language_code"),
-                                      ("bulbul:v3", "target_language_code")]
     last = ""
     async with httpx.AsyncClient(timeout=30) as client:
-        for model, lang_field in dict.fromkeys(attempts):
-            body = {"text": text[:1500], lang_field: lang, "model": model}
-            if speaker:
-                body["speaker"] = speaker
+        for model, speaker in tts_attempts(tts_model(), os.environ.get("SARVAM_TTS_SPEAKER")):
+            body = tts_body(text, lang, model, speaker)
             r = await client.post(f"{BASE}/text-to-speech", headers=_headers(key), json=body)
             if r.status_code == 200:
                 audios = r.json().get("audios") or []
                 if audios:
-                    return {"status": "ok", "audio_base64": audios[0], "format": "wav", "model": model, "language": lang}
+                    return {"status": "ok", "audio_base64": audios[0], "format": "wav", "model": model,
+                            "speaker": speaker, "language": lang}
                 last = "empty audio"
                 continue
             last = _err(r)
+            log.warning("Sarvam TTS %s speaker=%s failed: %s", model, speaker, last)
             if r.status_code in (401, 403, 429):
                 break
     return {"status": "error", "message": last}
+
+
+def tts_attempts(model: str, speaker_env: Optional[str]) -> List[Tuple[str, Optional[str]]]:
+    """Configured model + speaker first, then that model's documented default speaker, then bulbul:v3."""
+    out: List[Tuple[str, Optional[str]]] = []
+    if (speaker_env or "").strip():
+        out.append((model, speaker_env.strip()))
+    out.append((model, DEFAULT_SPEAKER.get(model)))
+    out.append(("bulbul:v3", DEFAULT_SPEAKER["bulbul:v3"]))
+    return list(dict.fromkeys(out))
+
+
+def tts_body(text: str, lang: str, model: str, speaker: Optional[str]) -> Dict:
+    """Request body as documented: text (<= 2500 chars), language_code (required), model, speaker."""
+    body = {"text": text[:2500], "language_code": lang, "model": model}
+    if speaker:
+        body["speaker"] = speaker
+    return body

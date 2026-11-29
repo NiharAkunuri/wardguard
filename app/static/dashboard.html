@@ -86,8 +86,8 @@ diff rows by primary key:
   </div>
 </div>
 <script>
-const WHY={beds:'master · risk & status updated on confirm',clinical_entries:'append-only bedside rounds',escalations:'ISBAR queue for seniors',his_audit_log:'every write-back, PDF and rejection'};
-const SHOW={clinical_entries:['entry_id','bed_id','scenario_mode','respiration_rate','spo2_percent','on_supplemental_o2','systolic_bp','diastolic_bp','pulse_rate','temperature_c','consciousness_acvpu','gcs_score','urine_output_6h_ml','drain_output_ml','ng_output_ml','dvt_signs','skin_status','abdomen_flags','news2_score','qsofa_score','wells_dvt_risk','aki_flag','confirmed_by_voice','final_diagnosis','discharge_medications','raw_transcript','created_at']};
+const WHY={beds:'master · risk & status updated on confirm',clinical_entries:'append-only bedside rounds',escalations:'ISBAR queue for seniors',his_audit_log:'every write-back and rejection'};
+const SHOW={clinical_entries:['entry_id','bed_id','scenario_mode','respiration_rate','spo2_percent','on_supplemental_o2','systolic_bp','diastolic_bp','pulse_rate','temperature_c','consciousness_acvpu','gcs_score','urine_output_6h_ml','drain_output_ml','ng_output_ml','dvt_signs','skin_status','abdomen_flags','news2_score','qsofa_score','wells_dvt_risk','aki_flag','confirmed_by_voice','raw_transcript','created_at']};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let version=null,prev=null,first=true,prevCounts={};
 const now=()=>new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});

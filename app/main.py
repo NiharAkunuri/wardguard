@@ -1,4 +1,4 @@
-"""WardGuard FastAPI application: REST API, voice proxy, PDF stream, static UI."""
+"""WardGuard FastAPI application: REST API, voice proxy, static UI."""
 from __future__ import annotations
 
 import os
@@ -8,14 +8,13 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from . import clinical_engine as engine
 from . import database as db
 from . import voice_service as voice
-from .pdf_generator import build_discharge_pdf, payload_hash
 from .schemas import RANGES, BedRequest, ClinicalFields, ConfirmRequest, KeyRequest, TTSRequest, TurnRequest
 
 STATIC = Path(__file__).parent / "static"
@@ -178,8 +177,6 @@ def round_turn(req: TurnRequest):
     if not bed:
         raise HTTPException(404, "Unknown bed")
     text = req.transcript.strip()
-    if bed["status"] == "DISCHARGED":
-        return _turn_response("error", req.bed_id, f"Bed {req.bed_id} has already been discharged. Press Reset Demo to run it again.")
 
     with _drafts_lock:
         draft = _drafts.get(req.bed_id)
@@ -233,11 +230,6 @@ def round_turn(req: TurnRequest):
         a = engine.assess(draft["fields"], req.scenario_mode, bed)
         draft["assessment"] = a
         _drafts[req.bed_id] = draft
-        if req.scenario_mode == "DISCHARGE" and a.risk != "GREEN":
-            draft["status"] = "blocked"
-            return _turn_response("discharge_blocked", req.bed_id,
-                                  f"Bed {req.bed_id} is {a.risk} with NEWS2 {a.news2}. Discharge is not safe. Repeat the observations or get senior sign-off.",
-                                  parsed=parsed.fields, fields=draft["fields"], missing=[], assessment=a.to_dict())
         draft["status"] = "awaiting_confirm"
         return _turn_response("awaiting_confirm", req.bed_id, engine.readback(req.bed_id, draft["fields"], a, req.scenario_mode),
                               parsed=parsed.fields, fields=draft["fields"], missing=[], assessment=a.to_dict())
@@ -277,44 +269,6 @@ def round_draft(bed_id: str):
     if not d:
         return {"draft": None}
     return {"draft": _public_draft(bed_id), "assessment": d["assessment"].to_dict() if d.get("assessment") else None}
-
-
-# ------------------------------------------------------------------ discharge outputs
-
-@app.get("/api/beds/{bed_id}/discharge-pdf")
-def discharge_pdf(bed_id: str):
-    bed = db.get_bed(bed_id)
-    if not bed:
-        raise HTTPException(404, "Unknown bed")
-    entry = db.latest_entry(bed_id, "DISCHARGE")
-    if not entry:
-        return JSONResponse({"status": "not_ready", "message": "Confirm the discharge round first (Discharge mode, 3 turns)."}, status_code=409)
-    writeback = db.audit_for(bed_id, "HIS_WRITEBACK")
-    with db.transaction() as conn:
-        log_id = db.insert_audit(conn, bed_id, "DISCHARGE_PDF_GENERATED",
-                                 {"entry_id": entry["entry_id"], "sha256": payload_hash(bed, entry)},
-                                 voice=bool(entry["confirmed_by_voice"]))
-    db.bump_version()
-    pdf = build_discharge_pdf(bed, db.first_entry(bed_id), entry, writeback, log_id)
-    return Response(pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="WardGuard_Discharge_{bed_id}.pdf"'})
-
-
-@app.get("/api/beds/{bed_id}/family-script")
-async def family_script(bed_id: str, lang: str = "en-IN"):
-    bed = db.get_bed(bed_id)
-    if not bed:
-        raise HTTPException(404, "Unknown bed")
-    text, used = engine.family_script(lang, bed["patient_name"])
-    want = voice.tts_lang(lang)
-    if used == want:
-        return {"text": text, "language": used, "source": "offline_pretranslated"}
-    if voice.api_key():
-        tr = await voice.translate(text, want)
-        if tr.get("status") == "ok":
-            return {"text": tr["translated_text"], "language": want, "source": "sarvam_translate"}
-    return {"text": text, "language": "en-IN", "source": "english_fallback",
-            "note": f"No offline script for {lang}; add a Sarvam key to translate it."}
 
 
 # ------------------------------------------------------------------ voice proxy

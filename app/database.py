@@ -25,13 +25,13 @@ CREATE TABLE IF NOT EXISTS beds (
     allergies TEXT NOT NULL DEFAULT 'None',
     risk_level TEXT NOT NULL DEFAULT 'GREEN' CHECK(risk_level IN ('GREEN', 'AMBER', 'RED')),
     latest_news2 INTEGER CHECK(latest_news2 IS NULL OR latest_news2 BETWEEN 0 AND 20),
-    status TEXT NOT NULL DEFAULT 'ADMITTED' CHECK(status IN ('ADMITTED', 'DISCHARGE_READY', 'DISCHARGED'))
+    status TEXT NOT NULL DEFAULT 'ADMITTED' CHECK(status IN ('ADMITTED'))
 );
 
 CREATE TABLE IF NOT EXISTS clinical_entries (
     entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
     bed_id TEXT NOT NULL REFERENCES beds(bed_id) ON DELETE CASCADE,
-    scenario_mode TEXT NOT NULL CHECK(scenario_mode IN ('CASUALTY', 'POST_OP', 'DISCHARGE')),
+    scenario_mode TEXT NOT NULL CHECK(scenario_mode IN ('CASUALTY', 'POST_OP')),
     raw_transcript TEXT NOT NULL,
     respiration_rate INTEGER CHECK(respiration_rate IS NULL OR respiration_rate BETWEEN 4 AND 60),
     spo2_percent INTEGER CHECK(spo2_percent IS NULL OR spo2_percent BETWEEN 50 AND 100),
@@ -49,10 +49,6 @@ CREATE TABLE IF NOT EXISTS clinical_entries (
     drain_output_ml INTEGER CHECK(drain_output_ml IS NULL OR drain_output_ml BETWEEN 0 AND 5000),
     ng_output_ml INTEGER CHECK(ng_output_ml IS NULL OR ng_output_ml BETWEEN 0 AND 5000),
     dvt_signs INTEGER NOT NULL DEFAULT 0 CHECK(dvt_signs IN (0, 1)),
-    final_diagnosis TEXT,
-    procedures_performed TEXT,
-    hospital_course TEXT,
-    discharge_medications TEXT,
     news2_score INTEGER CHECK(news2_score IS NULL OR news2_score BETWEEN 0 AND 20),
     qsofa_score INTEGER CHECK(qsofa_score IS NULL OR qsofa_score BETWEEN 0 AND 3),
     wells_dvt_risk TEXT CHECK(wells_dvt_risk IS NULL OR wells_dvt_risk IN ('LOW', 'MODERATE', 'HIGH')),
@@ -78,7 +74,7 @@ CREATE TABLE IF NOT EXISTS escalations (
 CREATE TABLE IF NOT EXISTS his_audit_log (
     log_id INTEGER PRIMARY KEY AUTOINCREMENT,
     bed_id TEXT NOT NULL REFERENCES beds(bed_id) ON DELETE CASCADE,
-    action_type TEXT NOT NULL CHECK(action_type IN ('HIS_WRITEBACK', 'DISCHARGE_PDF_GENERATED', 'VALIDATION_REJECTED')),
+    action_type TEXT NOT NULL CHECK(action_type IN ('HIS_WRITEBACK', 'VALIDATION_REJECTED')),
     target_system TEXT NOT NULL DEFAULT 'HOSPITAL_HIS_EMR',
     payload_json TEXT NOT NULL,
     voice_confirmed INTEGER NOT NULL DEFAULT 0 CHECK(voice_confirmed IN (0, 1)),
@@ -97,7 +93,7 @@ ENTRY_COLUMNS = [
     "respiration_rate", "spo2_percent", "on_supplemental_o2", "systolic_bp", "diastolic_bp",
     "pulse_rate", "temperature_c", "consciousness_acvpu", "gcs_score", "urine_output_6h_ml",
     "skin_status", "hydration_status", "abdomen_flags", "drain_output_ml", "ng_output_ml",
-    "dvt_signs", "final_diagnosis", "procedures_performed", "hospital_course", "discharge_medications",
+    "dvt_signs",
 ]
 
 SEED_BEDS = [
@@ -106,7 +102,7 @@ SEED_BEDS = [
     ("C-03", "CASUALTY", "Anita Sharma", 34, "F", "Dengue fever monitoring", "None", "GREEN", 1, "ADMITTED"),
     ("P-22", "POST_OP", "Kavita Devi", 62, "F", "Day 2 post-laparotomy", "Sulfa", "AMBER", None, "ADMITTED"),
     ("P-19", "POST_OP", "Mohammed Irfan", 49, "M", "Day 1 post-appendectomy", "None", "GREEN", 0, "ADMITTED"),
-    ("P-15", "POST_OP", "Lakshmi Narayanan", 71, "F", "Day 3 post hip replacement", "None", "GREEN", 0, "DISCHARGE_READY"),
+    ("P-15", "POST_OP", "Lakshmi Narayanan", 71, "F", "Day 3 post hip replacement", "None", "GREEN", 0, "ADMITTED"),
 ]
 SEED_ADMIT_DAYS_AGO = {"C-14": 0, "C-08": 1, "C-03": 2, "P-22": 3, "P-19": 2, "P-15": 4}
 
@@ -252,7 +248,7 @@ def confirm_round(bed: Dict, scenario: str, transcript: str, f: Dict, a, voice: 
     escalation_id = None
     with transaction() as conn:
         entry_id = insert_entry(conn, bed_id, scenario, transcript, f, a, voice)
-        if scenario != "DISCHARGE" and a.risk in ("AMBER", "RED"):
+        if a.risk in ("AMBER", "RED"):
             isbar = engine.build_isbar(bed, f, a)
             cur = conn.execute(
                 """INSERT INTO escalations (bed_id, entry_id, severity, trigger_reason, isbar_payload, pending_labs)
@@ -261,11 +257,7 @@ def confirm_round(bed: Dict, scenario: str, transcript: str, f: Dict, a, voice: 
                  json.dumps(a.pending_labs)),
             )
             escalation_id = cur.lastrowid
-        if scenario == "DISCHARGE":
-            conn.execute("UPDATE beds SET risk_level=?, latest_news2=?, status='DISCHARGED' WHERE bed_id=?",
-                         (a.risk, a.news2, bed_id))
-        else:
-            conn.execute("UPDATE beds SET risk_level=?, latest_news2=? WHERE bed_id=?", (a.risk, a.news2, bed_id))
+        conn.execute("UPDATE beds SET risk_level=?, latest_news2=? WHERE bed_id=?", (a.risk, a.news2, bed_id))
         log_id = insert_audit(conn, bed_id, "HIS_WRITEBACK", {
             "entry_id": entry_id, "escalation_id": escalation_id, "scenario": scenario,
             "news2": a.news2, "qsofa": a.qsofa, "wells": a.wells_dvt_risk, "aki": a.aki_flag,
@@ -293,7 +285,7 @@ def _rows(sql: str, args=()) -> List[Dict]:
 
 def list_beds() -> List[Dict]:
     return _rows("""
-        SELECT b.*, EXISTS(SELECT 1 FROM clinical_entries e WHERE e.bed_id=b.bed_id AND e.scenario_mode='DISCHARGE') AS has_discharge_entry,
+        SELECT b.*,
                (SELECT COUNT(*) FROM escalations x WHERE x.bed_id=b.bed_id AND x.acknowledged=0) AS open_escalations
         FROM beds b
         ORDER BY CASE risk_level WHEN 'RED' THEN 0 WHEN 'AMBER' THEN 1 ELSE 2 END,
@@ -315,11 +307,6 @@ def latest_entry(bed_id: str, scenario: Optional[str] = None) -> Optional[Dict]:
     return r[0] if r else None
 
 
-def first_entry(bed_id: str) -> Optional[Dict]:
-    r = _rows("SELECT * FROM clinical_entries WHERE bed_id=? AND scenario_mode!='DISCHARGE' ORDER BY entry_id LIMIT 1", (bed_id,))
-    return r[0] if r else None
-
-
 def list_escalations(bed_id: Optional[str] = None) -> List[Dict]:
     sql = "SELECT * FROM escalations"
     args = ()
@@ -335,11 +322,6 @@ def list_escalations(bed_id: Optional[str] = None) -> List[Dict]:
 
 def list_audit(limit: int = 50) -> List[Dict]:
     return _rows("SELECT * FROM his_audit_log ORDER BY log_id DESC LIMIT ?", (limit,))
-
-
-def audit_for(bed_id: str, action: str) -> Optional[Dict]:
-    r = _rows("SELECT * FROM his_audit_log WHERE bed_id=? AND action_type=? ORDER BY log_id DESC LIMIT 1", (bed_id, action))
-    return r[0] if r else None
 
 
 def snapshot(limit: int = 200) -> Dict:

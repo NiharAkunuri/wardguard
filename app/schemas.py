@@ -26,7 +26,7 @@ RANGES = {
 
 ABDOMEN_FLAGS = {"guarding", "rigidity", "distension", "free_fluid", "rebound_tenderness"}
 
-ScenarioMode = Literal["CASUALTY", "POST_OP", "DISCHARGE"]
+ScenarioMode = Literal["CASUALTY", "POST_OP"]
 
 
 class ClinicalFields(BaseModel):
@@ -51,10 +51,6 @@ class ClinicalFields(BaseModel):
     drain_output_ml: Optional[int] = Field(None, ge=0, le=5000)
     ng_output_ml: Optional[int] = Field(None, ge=0, le=5000)
     dvt_signs: Optional[bool] = None
-    final_diagnosis: Optional[str] = Field(None, max_length=500)
-    procedures_performed: Optional[str] = Field(None, max_length=500)
-    hospital_course: Optional[str] = Field(None, max_length=1000)
-    discharge_medications: Optional[str] = Field(None, max_length=1000)
 
     @field_validator("abdomen_flags")
     @classmethod

@@ -102,15 +102,16 @@ _NUMERIC_PATTERNS = [
 ]
 
 _ACVPU = [
-    ("U", r"\b(?:unresponsive|unconscious|not\s*responding|behosh)\b"),
-    ("P", r"\b(?:responds?\s*(?:only\s*)?to\s*pain|pain\s*responsive)\b"),
-    ("V", r"\b(?:responds?\s*(?:only\s*)?to\s*voice|voice\s*responsive|drowsy)\b"),
+    ("U", r"\b(?:unresponsive|unconscious|not\s*(?:responding|conscious)|no\s*response|behosh|behoshi)\b"),
+    ("P", r"\b(?:responds?\s*(?:only\s*)?to\s*pain(?:ful\s*stimuli)?|pain\s*responsive)\b"),
+    ("V", r"\b(?:responds?\s*(?:only\s*)?to\s*(?:voice|verbal\s*commands?|speech)|voice\s*responsive|drowsy)\b"),
     ("C", r"\b(?:new(?:ly)?\s*confus(?:ed|ion)|confused|disoriented|disorientated|delirious|altered\s*sensorium)\b"),
-    ("A", r"\b(?:alert|conscious\s*(?:and\s*)?oriented|fully\s*conscious|oriented|hosh\s*mein)\b"),
+    # Sarvam translate renders "hosh mein hai" as "conscious"; "unconscious" is caught above first.
+    ("A", r"\b(?:alert|conscious|fully\s*conscious|oriented|awake|hosh\s*mein|responsive|talking\s*normally)\b"),
 ]
 
 _SKIN = [
-    ("COLD_CLAMMY", r"\b(?:clammy|cold\s*(?:and\s*)?clammy|thand[aie]|cold\s*peripher(?:y|ies)|cool\s*peripher(?:y|ies))\b"),
+    ("COLD_CLAMMY", r"\b(?:clammy|cold\s*(?:and\s*)?(?:clammy|moist|sweaty|wet|damp)|moist\s*and\s*cold|sweaty|diaphoretic|chipchip\w*|thand[aie]|cold\s*peripher(?:y|ies)|cool\s*peripher(?:y|ies))\b"),
     ("PALE", r"\b(?:pale|pallor)\b"),
     ("FEBRILE", r"\b(?:febrile|hot\s*to\s*touch|garam)\b"),
     ("WARM_DRY", r"\b(?:warm\s*(?:and\s*)?dry|well\s*perfused)\b"),
@@ -136,15 +137,6 @@ _O2_ON = r"\b(?:on\s*(?:oxygen|o2)|(?:on\s*)?\d+\s*(?:l|litres?|liters?)\s*(?:of
 _O2_OFF = r"\b(?:room\s*air|on\s*ra|ra|on\s*air|no\s*oxygen|off\s*oxygen)\b"
 
 _BED = r"\bbed\s*(?:number\s*|no\.?\s*)?([cp])\s*-?\s*(\d{1,3})\b"
-
-_DISCHARGE_LABELS = [
-    ("final_diagnosis", r"\b(?:final\s*)?diagnosis(?:\s*is)?\b"),
-    ("procedures_performed", r"\b(?:procedures?(?:\s*(?:performed|done))?|surgery(?:\s*(?:performed|done))?|operation(?:\s*(?:performed|done))?)\b"),
-    ("hospital_course", r"\b(?:(?:hospital\s*)?course(?:\s*in\s*(?:the\s*)?hospital)?)\b"),
-    ("discharge_medications", r"\b(?:discharge\s*med(?:ication)?s|medications|meds|medicines)\b"),
-    ("_vitals", r"\bvitals?\b"),
-]
-
 
 @dataclass
 class ParseResult:
@@ -180,11 +172,8 @@ def parse_transcript(text: str, scenario: str = "CASUALTY") -> ParseResult:
 
     m = re.search(_BED, work)
     if m:
-        res.mentioned_bed = f"{m.group(1).upper()}-{int(m.group(2))}"
+        res.mentioned_bed = f"{m.group(1).upper()}-{int(m.group(2)):02d}"
         work = _blank(work, m.span())
-
-    if scenario == "DISCHARGE":
-        work = _parse_discharge(text, res, work)
 
     # Blood pressure first so "92 by 60" is not read as two other vitals.
     m = re.search(r"\b(?:bp|blood\s*pressure|b\.p\.)" + _FILL + r"(\d{2,3})\s*(?:/|by|over|upon|on)\s*(\d{2,3})\b", work)
@@ -262,36 +251,6 @@ def parse_transcript(text: str, scenario: str = "CASUALTY") -> ParseResult:
     return res
 
 
-def _parse_discharge(original: str, res: ParseResult, work: str) -> str:
-    text = re.sub(r"\s+", " ", original).strip()
-    hits = []
-    for name, pat in _DISCHARGE_LABELS:
-        for m in re.finditer(pat, text, flags=re.I):
-            if name == "final_diagnosis" and re.search(r"admitting\s*$", text[:m.start()], re.I):
-                continue
-            hits.append((m.start(), m.end(), name))
-    hits.sort()
-    kept = []
-    for h in hits:  # drop labels nested inside an earlier label
-        if kept and h[0] < kept[-1][1]:
-            continue
-        kept.append(h)
-    for i, (s, e, name) in enumerate(kept):
-        end = kept[i + 1][0] if i + 1 < len(kept) else len(text)
-        if name == "_vitals":
-            continue
-        value = text[e:end].strip(" .,:;-")
-        value = re.sub(r"^(?:is|was|were|are|:)\s+", "", value, flags=re.I).strip(" .,:;-")
-        if len(value) >= 3:
-            res.fields[name] = value[0].upper() + value[1:]
-            # keep numbers inside medication text from being read as vitals
-            seg = normalise(text[s:end])
-            idx = work.find(seg[: min(len(seg), 25)])
-            if idx >= 0:
-                work = _blank(work, (idx, min(len(work), idx + len(seg))))
-    return work
-
-
 # ---------------------------------------------------------------------------
 # 2. Scores
 # ---------------------------------------------------------------------------
@@ -365,15 +324,12 @@ def compute_aki(f: Dict) -> bool:
 REQUIRED = {
     "CASUALTY": NEWS2_INPUTS,
     "POST_OP": NEWS2_INPUTS + ["urine_output_6h_ml"],
-    "DISCHARGE": ["final_diagnosis", "procedures_performed", "hospital_course", "discharge_medications"] + NEWS2_INPUTS,
 }
 
 SPOKEN_NAMES = {
     "respiration_rate": "respiratory rate", "spo2_percent": "SpO2", "on_supplemental_o2": "room air or oxygen",
     "systolic_bp": "blood pressure", "pulse_rate": "pulse", "consciousness_acvpu": "consciousness level",
     "temperature_c": "temperature", "urine_output_6h_ml": "6-hour urine output",
-    "final_diagnosis": "final diagnosis", "procedures_performed": "procedure performed",
-    "hospital_course": "course in hospital", "discharge_medications": "discharge medications",
 }
 
 
@@ -531,17 +487,11 @@ def readback(bed_id: str, f: Dict, a: Assessment, scenario: str) -> str:
         scores += ", Wells DVT high"
     if a.aki_flag:
         scores += ", AKI flag on"
-    if scenario == "DISCHARGE":
-        meds = (f.get("discharge_medications") or "").count(",") + (f.get("discharge_medications") or "").count(";") + 1
-        return (f"Confirming discharge for Bed {bed_id}: {f.get('procedures_performed')}. {body}. {scores}. "
-                f"{meds} discharge medication{'s' if meds != 1 else ''} recorded. Say confirm to generate the discharge summary.")
     action = "escalate and log to HIS" if a.risk in ("AMBER", "RED") else "log to HIS"
     return f"Confirming Bed {bed_id}: {body}. {scores}. Risk {a.risk}. Say confirm to {action}."
 
 
 def confirm_message(bed_id: str, a: Assessment, scenario: str) -> str:
-    if scenario == "DISCHARGE":
-        return f"Discharge confirmed for Bed {bed_id} and logged to HIS. The discharge summary and family audio are ready."
     if a.risk in ("AMBER", "RED"):
         return f"Logged to HIS. {a.risk} escalation sent to the senior resident for Bed {bed_id}."
     return f"Logged to HIS for Bed {bed_id}. No escalation needed."
@@ -591,14 +541,7 @@ def pending_labs(a: Assessment, f: Dict) -> List[str]:
 
 def teaching_pearl(a: Assessment, f: Dict, scenario: str, bed: Dict) -> str:
     drain_high = (f.get("drain_output_ml") or 0) >= 200
-    if scenario == "DISCHARGE":
-        if "hip" in (f.get("procedures_performed") or "").lower():
-            p = "After hip replacement, teach hip precautions and DVT prophylaxis. Calf pain or breathlessness at home means return the same day."
-        else:
-            p = "Use teach-back before discharge: ask the family to repeat the red-flag symptoms in their own words."
-        if a.risk != "GREEN":
-            p = "Discharge with abnormal observations is unsafe. Repeat obs and get senior sign-off first."
-    elif a.sepsis_alert and a.acute_abdomen:
+    if a.sepsis_alert and a.acute_abdomen:
         p = "qSOFA ≥ 2 with a rigid abdomen: think perforation. Start the sepsis bundle within 1 h and get an early surgical review."
     elif a.sepsis_alert:
         p = "qSOFA ≥ 2: run the Sepsis Six within the hour: oxygen, cultures, IV antibiotics, fluids, lactate, urine output."
@@ -612,6 +555,8 @@ def teaching_pearl(a: Assessment, f: Dict, scenario: str, bed: Dict) -> str:
         p = "High NG output suggests ileus or obstruction. Replace losses ml for ml and watch potassium."
     elif f.get("skin_status") == "COLD_CLAMMY":
         p = "Cold clammy peripheries with tachycardia are early shock, even before the BP falls."
+    elif a.news2 is not None and a.news2 >= 5:
+        p = "NEWS2 5–6 is the urgent-response trigger: a clinician reviews within 1 hour and observations go hourly. Find the cause, don't just treat the number."
     elif a.any_single_3:
         p = "One parameter scoring 3 needs an urgent bedside review even when the total NEWS2 is low."
     elif a.news2 is not None and a.news2 >= 1:
@@ -630,7 +575,7 @@ def teaching_pearl(a: Assessment, f: Dict, scenario: str, bed: Dict) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Demo scripts and offline family audio
+# Demo scripts (Simulate Turn buttons)
 # ---------------------------------------------------------------------------
 
 DEMO_SCRIPTS = {
@@ -642,44 +587,12 @@ DEMO_SCRIPTS = {
         "Bed P-22, left calf swelling and tenderness, urine output 90 ml in 6 hours, drain output 250 ml",
         "BP 108 by 70, pulse 104, resp rate 20, sats 95 on room air, temp 37.8, alert",
         "Confirm"]},
-    "P-15": {"scenario": "DISCHARGE", "turns": [
-        "Discharge Bed P-15. Final diagnosis right hip osteoarthritis. Procedure right total hip replacement. Course uneventful, mobilising with walker.",
-        "Discharge medications paracetamol 650 mg thrice daily for 5 days, enoxaparin 40 mg once daily for 14 days, calcium and vitamin D once daily. Vitals BP 128 by 78, pulse 80, resp rate 16, sats 98 on room air, temp 36.8, alert.",
+    "C-08": {"scenario": "CASUALTY", "turns": [
+        "Bed C-08, resp rate 22, sats 94 on 2 litres oxygen, pulse 96",
+        "BP 118 by 74, temp 37.9, patient is alert",
+        "Confirm"]},
+    "P-15": {"scenario": "POST_OP", "turns": [
+        "Bed P-15, BP 130 by 80, pulse 82, resp rate 16, sats 97 on room air",
+        "Temp 36.9, patient is alert, urine output 400 ml in 6 hours, no calf swelling, drain output 40 ml",
         "Confirm"]},
 }
-
-FAMILY_SCRIPTS = {
-    "en-IN": ("{name}'s treatment in hospital is complete and it is safe to go home. "
-              "Give every medicine exactly as written on the discharge summary, and finish the full course of the blood-thinning injection. "
-              "Walk a little several times a day, with support. "
-              "Come back to the hospital at once if there is leg swelling or calf pain, chest pain or breathlessness, fever, or redness or discharge from the wound. "
-              "Bring the discharge summary to the follow-up visit."),
-    "hi-IN": ("{name} का अस्पताल में इलाज पूरा हो गया है और अब घर जाना सुरक्षित है। "
-              "डिस्चार्ज पर्चे में लिखी हर दवा ठीक वैसे ही दें, और खून पतला करने वाले इंजेक्शन का पूरा कोर्स पूरा करें। "
-              "दिन में कई बार सहारे के साथ थोड़ा चलें। "
-              "अगर पैर में सूजन या पिंडली में दर्द हो, सीने में दर्द या साँस फूले, बुखार आए, या घाव लाल हो या उससे पानी निकले, तो तुरंत अस्पताल आएँ। "
-              "फॉलो-अप के समय डिस्चार्ज पर्चा साथ लाएँ।"),
-    "kn-IN": ("{name} ಅವರ ಆಸ್ಪತ್ರೆ ಚಿಕಿತ್ಸೆ ಪೂರ್ಣಗೊಂಡಿದೆ, ಈಗ ಮನೆಗೆ ಹೋಗುವುದು ಸುರಕ್ಷಿತ. "
-              "ಡಿಸ್ಚಾರ್ಜ್ ಪತ್ರದಲ್ಲಿ ಬರೆದಂತೆಯೇ ಪ್ರತಿಯೊಂದು ಔಷಧಿಯನ್ನು ನೀಡಿ, ರಕ್ತ ತೆಳುಗೊಳಿಸುವ ಇಂಜೆಕ್ಷನ್ ಕೋರ್ಸ್ ಪೂರ್ತಿ ಮುಗಿಸಿ. "
-              "ದಿನಕ್ಕೆ ಹಲವು ಬಾರಿ ಆಸರೆಯೊಂದಿಗೆ ಸ್ವಲ್ಪ ನಡೆಯಿರಿ. "
-              "ಕಾಲು ಊತ ಅಥವಾ ಮೀನಖಂಡದ ನೋವು, ಎದೆ ನೋವು ಅಥವಾ ಉಸಿರಾಟದ ತೊಂದರೆ, ಜ್ವರ, ಅಥವಾ ಗಾಯ ಕೆಂಪಾದರೆ ತಕ್ಷಣ ಆಸ್ಪತ್ರೆಗೆ ಬನ್ನಿ. "
-              "ಫಾಲೋ-ಅಪ್ ಭೇಟಿಗೆ ಡಿಸ್ಚಾರ್ಜ್ ಪತ್ರವನ್ನು ತನ್ನಿ."),
-    "ta-IN": ("{name} அவர்களின் மருத்துவமனை சிகிச்சை முடிந்துவிட்டது, இப்போது வீட்டுக்குச் செல்வது பாதுகாப்பானது. "
-              "டிஸ்சார்ஜ் சீட்டில் எழுதியபடியே ஒவ்வொரு மருந்தையும் கொடுங்கள், இரத்தம் உறைவதைத் தடுக்கும் ஊசியின் முழு அளவையும் முடியுங்கள். "
-              "நாளுக்குப் பலமுறை துணையுடன் சிறிது நடக்கவும். "
-              "கால் வீக்கம் அல்லது கெண்டைக்கால் வலி, நெஞ்சு வலி அல்லது மூச்சுத் திணறல், காய்ச்சல், அல்லது காயம் சிவந்தால் உடனே மருத்துவமனைக்கு வாருங்கள். "
-              "பின்தொடர் வருகைக்கு டிஸ்சார்ஜ் சீட்டைக் கொண்டு வாருங்கள்."),
-    "te-IN": ("{name} గారి ఆసుపత్రి చికిత్స పూర్తయింది, ఇప్పుడు ఇంటికి వెళ్లడం సురక్షితం. "
-              "డిశ్చార్జ్ పత్రంలో రాసినట్టే ప్రతి మందు ఇవ్వండి, రక్తం పలుచబరిచే ఇంజెక్షన్ కోర్సు పూర్తిగా ముగించండి. "
-              "రోజుకు చాలాసార్లు సహాయంతో కొద్దిగా నడవండి. "
-              "కాలు వాపు లేదా పిక్క నొప్పి, ఛాతి నొప్పి లేదా ఊపిరి ఆడకపోవడం, జ్వరం, లేదా గాయం ఎర్రబడితే వెంటనే ఆసుపత్రికి రండి. "
-              "ఫాలో-అప్ సందర్శనకు డిశ్చార్జ్ పత్రం తీసుకురండి."),
-}
-
-
-def family_script(lang: str, name: str) -> Tuple[str, str]:
-    """Returns (text, language actually used). Hinglish uses the Hindi script."""
-    use = "hi-IN" if lang == "codemix" else lang
-    if use in FAMILY_SCRIPTS:
-        return FAMILY_SCRIPTS[use].format(name=name), use
-    return FAMILY_SCRIPTS["en-IN"].format(name=name), "en-IN"
