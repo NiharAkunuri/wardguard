@@ -191,6 +191,45 @@ def test_clinical_terms_survive_translation_in_english_sounds():
     assert v.restore_terms(masked.replace("XQ2", ""), table) is None  # a lost term means: speak English instead
 
 
+# Plain English the translator may translate. Everything else WardGuard can say must be a protected clinical term.
+PLAIN_ENGLISH = set("""and be bed c confirming correct did for heard higher hours i if in is log logged mean meant must need
+needed no not nothing physiologically please possible range recorded repeat risk say sent so still than the then this
+to was which will you""".split())
+
+
+def _every_talkback():
+    import itertools
+    from app.main import _temperature_talkback
+    from app.schemas import RANGES
+    bed = {"bed_id": "C-14", "ward_type": "POST_OP", "allergies": "None"}
+    out = [e.missing_question("C-14", list(e.SPOKEN_NAMES)), e.missing_question("C-14", ["on_supplemental_o2"])]
+    base = dict(respiration_rate=22, spo2_percent=94, systolic_bp=92, diastolic_bp=60, pulse_rate=118, temperature_c=38.9,
+                gcs_score=13, urine_output_6h_ml=90, drain_output_ml=250, ng_output_ml=450, dvt_signs=True,
+                abdomen_flags=sorted(e_flag for e_flag in __import__("app.schemas", fromlist=["x"]).ABDOMEN_FLAGS))
+    for skin, acv, o2, hyd, unit in itertools.product(["COLD_CLAMMY", "PALE", "FEBRILE", "WARM_DRY"], "ACVPU", (True, False),
+                                                      ["EUVOLEMIC", "DEHYDRATED", "OVERHYDRATED"], "FC"):
+        f = dict(base, skin_status=skin, consciousness_acvpu=acv, on_supplemental_o2=o2, hydration_status=hyd, temperature_unit=unit)
+        out.append(e.readback("C-14", f, e.assess(f, "POST_OP", bed), "POST_OP"))
+    for risk in ("RED", "AMBER", "GREEN"):
+        out.append(e.confirm_message("C-14", type("A", (), {"risk": risk})(), "CASUALTY"))
+    out += [f"I heard {label} 999, which is not physiologically possible. Please repeat the {label}." for label, _, _ in RANGES.values()]
+    out.append("I heard blood pressure 60 by 92. Systolic must be higher than diastolic, so this is not possible. Please repeat the blood pressure.")
+    out += [_temperature_talkback(t) for t in ("1014 F", "38.9 F", "60 F")]
+    return out
+
+
+@pytest.mark.parametrize("lang", ["te-IN", "hi-IN", "kn-IN"])
+def test_every_clinical_term_in_talkback_stays_english(lang):
+    """Universal guard: mask every sentence WardGuard can speak; only plain English may reach the translator."""
+    import re
+    from app import voice_service as v
+    for text in _every_talkback():
+        masked, table = v.protect_terms(text, lang)
+        leftover = {w.lower() for w in re.findall(r"[A-Za-z]+", re.sub(r"XQ\d+", "", masked))} - PLAIN_ENGLISH
+        assert not leftover, f"unprotected clinical words {leftover} in: {text}"
+        assert v.restore_terms(masked, table)  # every token restores
+
+
 def test_tts_speaks_english_if_translation_mangles_terms(client, monkeypatch):
     from app import voice_service as v
     spoken = {}

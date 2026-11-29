@@ -307,8 +307,38 @@ _TERMS = [
     (r"\bFahrenheit\b", "Fahrenheit", "ఫారెన్‌హీట్", "फ़ारेनहाइट"),
     (r"\bCelsius\b", "Celsius", "సెల్సియస్", "सेल्सियस"),
 ]
+_TERMS += [
+    # skin, consciousness, hydration: every phrase fmt_vitals / fmt_findings can say
+    (r"cold clammy skin", "cold clammy skin", "కోల్డ్ క్లామీ స్కిన్", "कोल्ड क्लैमी स्किन"),
+    (r"pale skin", "pale skin", "పేల్ స్కిన్", "पेल स्किन"),
+    (r"febrile skin", "febrile skin", "ఫీబ్రైల్ స్కిన్", "फीब्राइल स्किन"),
+    (r"warm dry skin", "warm dry skin", "వార్మ్ డ్రై స్కిన్", "वार्म ड्राई स्किन"),
+    (r"new confusion", "new confusion", "న్యూ కన్ఫ్యూజన్", "न्यू कन्फ्यूज़न"),
+    (r"responds to voice", "responds to voice", "రెస్పాండ్స్ టు వాయిస్", "रिस्पॉन्ड्स टू वॉइस"),
+    (r"responds to pain", "responds to pain", "రెస్పాండ్స్ టు పెయిన్", "रिस्पॉन्ड्स टू पेन"),
+    (r"\bunresponsive\b", "unresponsive", "అన్‌రెస్పాన్సివ్", "अनरिस्पॉन्सिव"),
+    (r"\beuvolemic\b", "euvolemic", "యూవోలెమిక్", "यूवोलेमिक"),
+    (r"\bdehydrated\b", "dehydrated", "డీహైడ్రేటెడ్", "डिहाइड्रेटेड"),
+    (r"\boverhydrated\b", "overhydrated", "ఓవర్‌హైడ్రేటెడ్", "ओवरहाइड्रेटेड"),
+    # vitals and outputs named in missing-value questions and rejections
+    (r"room air or oxygen", "room air or oxygen", "రూమ్ ఎయిర్ ఆర్ ఆక్సిజన్", "रूम एयर या ऑक्सीजन"),
+    (r"systolic BP", "systolic B P", "సిస్టోలిక్ బీపీ", "सिस्टोलिक बीपी"),
+    (r"diastolic BP", "diastolic B P", "డయాస్టోలిక్ బీపీ", "डायस्टोलिक बीपी"),
+    (r"\bsystolic\b", "systolic", "సిస్టోలిక్", "सिस्टोलिक"),
+    (r"\bdiastolic\b", "diastolic", "డయాస్టోలిక్", "डायस्टोलिक"),
+    (r"drain output", "drain output", "డ్రెయిన్ అవుట్‌పుట్", "ड्रेन आउटपुट"),
+    (r"NG output", "N G output", "ఎన్ జి అవుట్‌పుట్", "एन जी आउटपुट"),
+    (r"\bGCS\b", "G C S", "జి సి ఎస్", "जी सी एस"),
+    # scores and escalation wording
+    (r"Wells DVT high", "Wells D V T high", "వెల్స్ డి వి టి హై", "वेल्स डी वी टी हाई"),
+    (r"AKI flag on", "A K I flag on", "ఎ కె ఐ ఫ్లాగ్ ఆన్", "ए के आई फ्लैग ऑन"),
+    (r"\bescalation\b", "escalation", "ఎస్కలేషన్", "एस्केलेशन"),
+]
+# Longest phrase first, so "cold clammy skin" or "systolic BP" is kept whole before "BP" alone is.
+_TERMS.sort(key=lambda row: -len(row[1]))
 _BP_VALUE = r"\b(\d{2,3}) (?:by|over|/) (\d{2,3})\b"
 _BY = {"te-IN": "బై", "hi-IN": "बाय"}
+_URINE_6H = {"te-IN": "యూరిన్ {} ఎం ఎల్ 6 గంటల్లో", "hi-IN": "यूरिन {} एम एल 6 घंटे में"}
 _TOKEN = "XQ{}"
 _TOKEN_NATIVE = "एक्सक्यू|ఎక్స్\u200c?క్యూ"
 
@@ -348,6 +378,14 @@ def protect_terms(text: str, lang: str) -> Tuple[str, Dict[str, str]]:
         return f" {tok} "
 
     text = re.sub(_BP_VALUE, lambda m: keep(f"{m.group(1)} {_BY.get(lang, 'by')} {m.group(2)}"), text)
+    # value + unit phrases stay whole, so the translator cannot split or reorder them
+    native = {row[1]: row[col] for row in _TERMS}
+    text = re.sub(r"\b(\d{2,3}(?:\.\d+)?) (Fahrenheit|Celsius)\b",
+                  lambda m: keep(f"{m.group(1)} {native[m.group(2)]}"), text)
+    text = re.sub(r"\burine (\d{1,4}) ml in 6 hours\b",
+                  lambda m: keep(_URINE_6H.get(lang, "urine {} ml in 6 hours").format(m.group(1))), text)
+    text = re.sub(r"\b(\d{1,4}) ml\b", lambda m: keep(f"{m.group(1)} {native['ml']}"), text)
+    text = re.sub(r"\b(RED|AMBER) escalation\b", lambda m: keep(f"{native[m.group(1)]} {native['escalation']}"), text)
     for row in _TERMS:
         pat, spoken = row[0], row[col]
         text = re.sub(pat, lambda _m, s=spoken: keep(s), text, flags=_flags(pat))
