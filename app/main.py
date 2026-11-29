@@ -53,7 +53,7 @@ def dashboard():
 def config_status():
     return {
         "sarvam_configured": voice.api_key() is not None,
-        "gemini_configured": bool((os.environ.get("GEMINI_API_KEY") or "").strip()),
+        "gemini_configured": voice.real_secret(os.environ.get("GEMINI_API_KEY")) is not None,
         "sarvam_key_source": voice.key_source(),
         "stt_model": voice.stt_model(),
         "tts_model": voice.tts_model(),

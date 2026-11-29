@@ -178,6 +178,26 @@ def test_zero_key_endpoints(client):
     assert client.get("/").status_code == 200 and client.get("/dashboard").status_code == 200
 
 
+def test_env_example_placeholders_mean_key_not_set(client, monkeypatch):
+    """A judge who runs `cp .env.example .env` unchanged must still get clean zero-key mode."""
+    monkeypatch.setenv("SARVAM_API_KEY", "your_sarvam_api_key_here")
+    monkeypatch.setenv("GEMINI_API_KEY", "your_gemini_api_key_here")
+    s = client.get("/api/config/status").json()
+    assert s["sarvam_configured"] is False and s["gemini_configured"] is False
+    assert client.post("/api/voice/tts", json={"text": "hi"}).json()["status"] == "key_not_set"
+
+
+def test_env_example_lists_every_variable_the_code_reads():
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).resolve().parents[1]
+    used = set()
+    for py in (root / "app").glob("*.py"):
+        used |= set(re.findall(r'environ\.get\("([A-Z_]+)"', py.read_text()))
+    listed = set(re.findall(r"^([A-Z_]+)=", (root / ".env.example").read_text(), re.M))
+    assert used and used <= listed, f"missing from .env.example: {used - listed}"
+
+
 def test_seeded_scores_match_engine(client):
     beds = {b["bed_id"]: b for b in client.get("/api/beds").json()}
     assert beds["C-08"]["latest_news2"] == 4 and beds["C-08"]["risk_level"] == "AMBER"

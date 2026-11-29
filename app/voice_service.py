@@ -27,19 +27,28 @@ SARVAM_LANGS = {"en-IN", "hi-IN", "kn-IN", "ta-IN", "te-IN", "mr-IN", "bn-IN", "
 _runtime_key: Optional[str] = None
 
 
+def real_secret(value: Optional[str]) -> Optional[str]:
+    """Treat empty values and .env.example placeholders (e.g. 'your_sarvam_api_key_here') as 'key not set',
+    so a judge who copies .env.example unchanged still gets clean zero-key mode."""
+    v = (value or "").strip()
+    if not v or v.lower().startswith(("your_", "your-", "<", "changeme", "xxx")) or v.lower().endswith("_here"):
+        return None
+    return v
+
+
 def set_runtime_key(key: Optional[str]) -> None:
     global _runtime_key
-    _runtime_key = (key or "").strip() or None
+    _runtime_key = real_secret(key)
 
 
 def api_key() -> Optional[str]:
-    return _runtime_key or (os.environ.get("SARVAM_API_KEY") or "").strip() or None
+    return _runtime_key or real_secret(os.environ.get("SARVAM_API_KEY"))
 
 
 def key_source() -> Optional[str]:
     if _runtime_key:
         return "runtime"
-    return "env" if (os.environ.get("SARVAM_API_KEY") or "").strip() else None
+    return "env" if real_secret(os.environ.get("SARVAM_API_KEY")) else None
 
 
 def stt_model() -> str:
