@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WardGuard</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23e53935'/><path d='M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z' fill='white'/></svg>">
+<style>
+:root{
+  --bg:#eef1f5; --panel:#fff; --ink:#0b1320; --muted:#5a6577; --line:#d9dee6; --top:#0b1a2e; --topink:#fff;
+  --accent:#0f6fd6; --accent-soft:#e6effb; --red:#c62828; --red-soft:#fdeaea; --amber:#a86200; --amber-soft:#fff2db;
+  --green:#18753a; --green-soft:#e3f3e8; --chip:#f1f3f6;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0a0f16; --panel:#121923; --ink:#e7edf4; --muted:#93a0b0; --line:#253040; --top:#060b12; --topink:#e7edf4;
+  --accent:#4c9bff; --accent-soft:#13294a; --red:#ff6b6b; --red-soft:#3b1515; --amber:#ffb547; --amber-soft:#3a2a0f;
+  --green:#4cc777; --green-soft:#10301b; --chip:#1a2330;}}
+:root[data-theme="dark"]{
+  --bg:#0a0f16; --panel:#121923; --ink:#e7edf4; --muted:#93a0b0; --line:#253040; --top:#060b12; --topink:#e7edf4;
+  --accent:#4c9bff; --accent-soft:#13294a; --red:#ff6b6b; --red-soft:#3b1515; --amber:#ffb547; --amber-soft:#3a2a0f;
+  --green:#4cc777; --green-soft:#10301b; --chip:#1a2330;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font:inherit}
+.top{background:var(--top);color:var(--topink);display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 16px}
+.logo{font-weight:800;font-size:18px;display:flex;align-items:center;gap:8px;margin-right:6px}
+.logo i{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;background:#e53935;font-style:normal;font-size:16px}
+.logo small{font-weight:500;opacity:.7;font-size:12.5px}
+.spacer{flex:1}
+.top select,.top button,.top a.tb{font-size:13px;border-radius:8px;border:1px solid #33465f;background:#13253d;color:#fff;padding:6px 10px;cursor:pointer;text-decoration:none}
+.status{font-size:12.5px;border-radius:999px;padding:5px 11px;background:#3a2a0f;color:#ffcf7a;border:1px solid #6b4c14}
+.status.ok{background:#10301b;color:#7ee2a0;border-color:#1f6b3a}
+.wrap{max-width:1320px;margin:0 auto;padding:14px 16px 40px}
+.boardhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+.boardhead h2{font-size:16px;margin:0 8px 0 0}
+.fp{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:4px 12px;font-size:13px;cursor:pointer}
+.fp.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.board{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+@media (max-width:1100px){.board{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:600px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bed{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--green);border-radius:10px;padding:9px 10px;cursor:pointer;text-align:left;color:var(--ink);min-width:0}
+.bed:hover{box-shadow:0 2px 10px rgba(0,0,0,.08)}
+.bed.sel{outline:2px solid var(--accent)}
+.bed.AMBER{border-left-color:var(--amber)} .bed.RED{border-left-color:var(--red)}
+.bed .id{font-weight:800;font-size:15px;display:flex;justify-content:space-between;align-items:center}
+.bed .nm{font-size:13px;font-weight:600;margin-top:2px}
+.bed .dx{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bed .meta{display:flex;gap:4px;margin-top:6px;flex-wrap:wrap}
+.tag{font-size:11px;font-weight:700;border-radius:999px;padding:1px 7px;background:var(--chip);color:var(--muted)}
+.tag.RED{background:var(--red-soft);color:var(--red)} .tag.AMBER{background:var(--amber-soft);color:var(--amber)} .tag.GREEN{background:var(--green-soft);color:var(--green)}
+.pulse{animation:pl 1.2s infinite}
+@keyframes pl{0%,100%{box-shadow:0 0 0 0 rgba(229,57,53,.55)}50%{box-shadow:0 0 0 6px rgba(229,57,53,0)}}
+.ws{display:grid;grid-template-columns:1fr 1.15fr;gap:14px;margin-top:14px}
+@media (max-width:900px){.ws{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.card h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.pt{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:flex-start;margin-bottom:10px}
+.pt b{font-size:18px}
+.allergy{background:var(--red-soft);color:var(--red);font-weight:700;font-size:12.5px;padding:3px 9px;border-radius:6px}
+.allergy.none{background:var(--chip);color:var(--muted)}
+.modes{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.modes button{flex:1;min-width:90px;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:8px;padding:7px;font-size:13px;cursor:pointer}
+.modes button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.microw{display:flex;align-items:center;gap:14px;margin:6px 0 12px}
+.mic{width:86px;height:86px;border-radius:50%;border:0;background:var(--accent);color:#fff;font-size:32px;cursor:pointer;flex:none;box-shadow:0 4px 14px rgba(15,111,214,.35);touch-action:none;user-select:none}
+.mic.live{background:#e53935;animation:pl 1s infinite}
+.mic.busy{opacity:.6}
+.mic:disabled{background:var(--muted);cursor:not-allowed;box-shadow:none}
+.hint{font-size:13px;color:var(--muted)}
+.toggle{display:flex;align-items:center;gap:6px;font-size:13px;margin-top:4px}
+.sim{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.sim button{flex:1;min-width:110px;border:1px dashed var(--accent);background:var(--accent-soft);color:var(--accent);border-radius:8px;padding:7px;font-size:13px;font-weight:600;cursor:pointer}
+.sim button small{font-weight:500}
+.sim button:disabled{opacity:.35;cursor:default}
+.sim button.warn{border-color:var(--red);background:var(--red-soft);color:var(--red)}
+.typer{display:flex;gap:6px;margin-bottom:12px}
+.typer input{flex:1;min-width:0;font:inherit;font-size:13.5px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+.convo{max-height:360px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:4px}
+.msg{padding:8px 11px;border-radius:10px;font-size:13.5px;max-width:92%;overflow-wrap:anywhere}
+.msg.doc{align-self:flex-end;background:var(--chip);border:1px solid var(--line)}
+.msg.ai{background:var(--accent-soft)}
+.msg.bad{background:var(--red-soft);color:var(--red)}
+.msg.ok{background:var(--green-soft);color:var(--green)}
+.msg small{display:block;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
+.actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.scores{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+@media (max-width:600px){.scores{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.sc{border-radius:10px;padding:8px 4px;text-align:center;background:var(--chip)}
+.sc .l{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.sc .v{font-size:22px;font-weight:800}
+.sc.RED{background:var(--red-soft);color:var(--red)} .sc.AMBER{background:var(--amber-soft);color:var(--amber)} .sc.GREEN{background:var(--green-soft);color:var(--green)}
+.bd{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.bd span{font-size:11.5px;background:var(--chip);border-radius:6px;padding:2px 7px}
+.bd span.p3{background:var(--red-soft);color:var(--red);font-weight:700} .bd span.p2,.bd span.p1{background:var(--amber-soft);color:var(--amber)}
+.riskbar{margin-top:8px;border-radius:10px;padding:10px 12px;font-weight:700;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.riskbar.RED{background:var(--red);color:#fff} .riskbar.AMBER{background:var(--amber);color:#fff} .riskbar.GREEN{background:var(--green);color:#fff} .riskbar.NONE{background:var(--chip);color:var(--muted)}
+.riskbar span:last-child{font-weight:500}
+.pearl{margin-top:8px;border-left:4px solid var(--accent);background:var(--accent-soft);padding:8px 10px;border-radius:0 8px 8px 0;font-size:13.5px}
+.isbar{border:2px solid var(--red);border-radius:12px;padding:12px;background:var(--panel)}
+.isbar.AMBER{border-color:var(--amber)}
+.isbar.acked{opacity:.75;border-style:dashed}
+.isbar dl{display:grid;grid-template-columns:24px 1fr;gap:4px 8px;margin:8px 0 10px;font-size:13.5px}
+.isbar dt{font-weight:800;color:var(--red)}
+.isbar dd{margin:0}
+.btn{border:0;background:var(--accent);color:#fff;border-radius:8px;padding:8px 14px;font-size:13.5px;font-weight:600;cursor:pointer}
+.btn.red{background:var(--red)} .btn.green{background:var(--green)} .btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+.btn:disabled{opacity:.4;cursor:default}
+.right{display:flex;flex-direction:column;gap:12px;min-width:0}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.fresh{animation:fr 2.5s}
+@keyframes fr{from{background:var(--amber-soft)}to{background:transparent}}
+.empty{color:var(--muted);font-size:13px}
+.hidden{display:none!important}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:9}
+.modal .card{max-width:460px;width:100%}
+.modal input{width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);margin:8px 0}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;z-index:10}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="logo"><i>✚</i>WardGuard <small>bedside co-pilot</small></div>
+  <div class="spacer"></div>
+  <select id="lang" aria-label="Spoken language">
+    <option value="en-IN">English (India)</option><option value="codemix">Hinglish</option><option value="hi-IN">हिन्दी Hindi</option><option value="kn-IN">ಕನ್ನಡ Kannada</option><option value="ta-IN">தமிழ் Tamil</option><option value="te-IN">తెలుగు Telugu</option><option value="mr-IN">मराठी Marathi</option><option value="bn-IN">বাংলা Bengali</option><option value="gu-IN">ગુજરાતી Gujarati</option><option value="ml-IN">മലയാളം Malayalam</option><option value="pa-IN">ਪੰਜਾਬੀ Punjabi</option>
+  </select>
+  <span class="status" id="status">Checking voice engine…</span>
+  <button id="settingsBtn">⚙ Settings</button>
+  <a class="tb" href="/dashboard" target="_blank" rel="noopener">▦ DB Dashboard</a>
+  <a class="tb" href="/docs" target="_blank" rel="noopener">API</a>
+  <button id="resetBtn">↺ Reset Demo</button>
+</div>
+
+<div class="wrap">
+  <div class="boardhead">
+    <h2>Ward Command Board</h2>
+    <button class="fp on" data-f="ALL">All Beds</button><button class="fp" data-f="CASUALTY">Casualty</button><button class="fp" data-f="POST_OP">Post-Op</button><button class="fp" data-f="RED">RED Alerts Only</button>
+  </div>
+  <div class="board" id="board"></div>
+
+  <div class="ws">
+    <div class="card">
+      <div class="pt"><div><b id="pName">—</b><div class="hint" id="pMeta"></div></div><span class="allergy" id="pAllergy"></span></div>
+      <div class="modes" id="modes"><button data-m="CASUALTY">Casualty / General</button><button data-m="POST_OP">Post-Op</button><button data-m="DISCHARGE">Discharge</button></div>
+      <div class="microw">
+        <button class="mic" id="mic" aria-label="Hold to talk">🎙</button>
+        <div><div style="font-weight:700">Hold to talk <span class="hint">(or hold Space)</span></div><div class="hint" id="micHint"></div>
+        <label class="toggle"><input type="checkbox" id="talkback" checked> Spoken talkback</label></div>
+      </div>
+      <div class="sim" id="sim">
+        <button data-t="1">▶ Simulate Turn 1<br><small>bedside note</small></button>
+        <button data-t="2">▶ Simulate Turn 2<br><small>answer gaps</small></button>
+        <button data-t="3">▶ Simulate Turn 3<br><small>"confirm"</small></button>
+        <button class="warn" id="simBad">⚠ Misheard vital<br><small>"sats 9"</small></button>
+      </div>
+      <form class="typer" id="typer"><input id="typeIn" placeholder="…or type what you would say, e.g. pulse 104, sats 95 on room air" autocomplete="off"><button class="btn" type="submit">Send</button></form>
+      <h3>Conversation</h3>
+      <div class="convo" id="convo"></div>
+      <div class="actions hidden" id="confirmRow"><button class="btn green" id="confirmBtn">✓ Confirm &amp; log to HIS</button><button class="btn ghost" id="cancelBtn">Cancel draft</button></div>
+    </div>
+
+    <div class="right">
+      <div class="card">
+        <h3>Deterministic scores <span style="font-weight:500;text-transform:none;letter-spacing:0">· computed in Python on the server</span></h3>
+        <div class="scores" id="scores"></div>
+        <div class="bd" id="breakdown"></div>
+        <div class="riskbar NONE" id="risk">Awaiting round</div>
+        <div class="pearl hidden" id="pearl"></div>
+      </div>
+      <div class="isbar hidden" id="isbar"></div>
+      <div class="card hidden" id="discharge">
+        <h3>Clinical discharge</h3>
+        <p style="margin:0 0 10px;font-size:13.5px" id="disText"></p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="pdfBtn">⬇ Download Clinical Discharge Summary PDF</button><button class="btn ghost" id="audioBtn">🔊 Play Family Take-Home Audio</button></div>
+      </div>
+      <div class="card">
+        <h3>Hospital HIS / EMR audit log <span style="font-weight:500;text-transform:none;letter-spacing:0">· live from wardguard.db</span></h3>
+        <div class="tw"><table><thead><tr><th>#</th><th>Time (UTC)</th><th>Bed</th><th>Action</th><th>Voice</th></tr></thead><tbody id="audit"></tbody></table></div>
+        <div class="empty" id="auditEmpty">No write-backs yet.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="modal"><div class="card">
+  <h3>Settings · Sarvam AI</h3>
+  <p class="hint" style="margin:0">Paste a key from dashboard.sarvam.ai. It is kept in server memory only and is lost when the container restarts. For a permanent key, put <code>SARVAM_API_KEY</code> in <code>.env</code>.</p>
+  <input id="keyIn" type="password" placeholder="Sarvam API subscription key" autocomplete="off">
+  <div class="hint" id="keyState"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap"><button class="btn ghost" id="mClear">Remove runtime key</button><button class="btn ghost" id="mClose">Close</button><button class="btn" id="mSave">Save key</button></div>
+</div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const S={config:{},beds:[],sel:'C-14',filter:'ALL',mode:{},convo:{},resp:{},sim:{},scripts:{},version:0,detail:null};
+const store={get(k,d){try{return localStorage.getItem(k)??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+
+async function api(path,opts={}){
+  const r=await fetch(path,{headers:opts.body&&!(opts.body instanceof FormData)?{'Content-Type':'application/json'}:{},...opts});
+  const ct=r.headers.get('content-type')||'';
+  const data=ct.includes('json')?await r.json():await r.blob();
+  if(!r.ok&&!(data&&data.status))throw new Error((data&&data.detail)||r.statusText);
+  return data;
+}
+function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
+
+// ---------------- config / status pill
+async function loadConfig(){
+  S.config=await api('/api/config/status');
+  const s=$('status');
+  if(S.config.sarvam_configured){s.className='status ok';s.textContent=`Sarvam ${S.config.stt_model} + ${S.config.tts_model} Active`}
+  else{s.className='status';s.textContent='Sarvam Voice API: Key not set (Zero-Key Browser Voice Mode Active)'}
+  updateMicHint();
+  $('keyState').textContent=S.config.sarvam_configured?`Key active (source: ${S.config.sarvam_key_source}).`:'No key set.';
+}
+function lang(){return $('lang').value}
+function updateMicHint(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(S.config.sarvam_configured){$('micHint').textContent=`Records audio → Sarvam ${S.config.stt_model} (translate, ${lang()==='codemix'?'auto-detect':lang()})`;$('mic').disabled=false}
+  else if(SR){$('micHint').textContent='Browser speech recognition · en-IN (clinical English / Hinglish)';$('mic').disabled=false}
+  else{$('micHint').textContent='This browser has no speech recognition. Use Chrome/Edge, type below, or press Simulate.';$('mic').disabled=true}
+}
+
+// ---------------- board
+function defaultMode(b){return b.status==='DISCHARGE_READY'||b.status==='DISCHARGED'?'DISCHARGE':b.ward_type}
+async function loadBeds(){S.beds=await api('/api/beds');renderBoard()}
+function renderBoard(){
+  const el=$('board');el.innerHTML='';
+  S.beds.filter(b=>S.filter==='ALL'||b.ward_type===S.filter||(S.filter==='RED'&&b.risk_level==='RED')).forEach(b=>{
+    const d=document.createElement('button');
+    d.className=`bed ${b.risk_level} ${b.bed_id===S.sel?'sel':''} ${b.risk_level==='RED'&&b.open_escalations?'pulse':''}`;
+    const news=b.latest_news2==null?'Awaiting round':'NEWS2 '+b.latest_news2;
+    d.innerHTML=`<div class="id">${b.bed_id}<span class="tag ${b.risk_level}">${b.risk_level}</span></div><div class="nm">${esc(b.patient_name)} · ${b.age}${b.sex}</div><div class="dx">${esc(b.admitting_diagnosis)}</div><div class="meta"><span class="tag">${news}</span>${b.status!=='ADMITTED'?`<span class="tag">${b.status.replace('_',' ')}</span>`:''}${b.open_escalations?`<span class="tag RED">🚨 ${b.open_escalations} open</span>`:''}${b.allergies!=='None'?`<span class="tag RED">⚠ ${esc(b.allergies)}</span>`:''}</div>`;
+    d.onclick=()=>selectBed(b.bed_id);el.appendChild(d)});
+  if(!el.children.length)el.innerHTML='<div class="empty">No beds match this filter.</div>';
+}
+document.querySelectorAll('.fp').forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;document.querySelectorAll('.fp').forEach(x=>x.classList.toggle('on',x===b));renderBoard()});
+
+// ---------------- workspace
+async function selectBed(id){S.sel=id;store.set('wg-bed',id);renderBoard();await loadDetail();renderConvo()}
+function bed(){return S.beds.find(b=>b.bed_id===S.sel)}
+function mode(){const b=bed();return S.mode[S.sel]||(b?defaultMode(b):'CASUALTY')}
+async function loadDetail(){
+  S.detail=await api('/api/beds/'+S.sel);
+  if(S.detail.draft&&!S.resp[S.sel]){S.mode[S.sel]=S.detail.draft.scenario}
+  renderWorkspace();
+}
+function renderWorkspace(){
+  const b=S.detail.bed;
+  $('pName').textContent=`${b.bed_id} · ${b.patient_name}, ${b.age}${b.sex}`;
+  $('pMeta').textContent=`${b.ward_type==='CASUALTY'?'Casualty':'Post-Op'} · ${b.admitting_diagnosis} · admitted ${b.admission_date}`;
+  const al=$('pAllergy');al.textContent=b.allergies==='None'?'No known allergies':'⚠ Allergy: '+b.allergies;al.className='allergy'+(b.allergies==='None'?' none':'');
+  document.querySelectorAll('#modes button').forEach(x=>x.classList.toggle('on',x.dataset.m===mode()));
+  renderSim();renderScores();renderIsbar();renderDischarge();
+  const r=S.resp[S.sel];$('confirmRow').classList.toggle('hidden',!(r&&r.status==='awaiting_confirm'));
+}
+document.querySelectorAll('#modes button').forEach(x=>x.onclick=()=>{S.mode[S.sel]=x.dataset.m;S.resp[S.sel]=null;api('/api/rounds/cancel',{method:'POST',body:JSON.stringify({bed_id:S.sel})});renderWorkspace()});
+
+function renderSim(){
+  const sc=S.scripts[S.sel],n=S.sim[S.sel]||0;
+  document.querySelectorAll('#sim button[data-t]').forEach(x=>{x.disabled=!sc||+x.dataset.t!==n+1;x.title=sc?sc.turns[+x.dataset.t-1]:'No scripted demo for this bed. Use the mic or type.'});
+}
+const ACV={A:'Alert',C:'Confusion',V:'Voice',P:'Pain',U:'Unresp.'};
+const BDL={respiration_rate:'RR',spo2_percent:'SpO2',on_supplemental_o2:'O2',systolic_bp:'SBP',pulse_rate:'Pulse',consciousness_acvpu:'ACVPU',temperature_c:'Temp'};
+function renderScores(){
+  const r=S.resp[S.sel],e=S.detail.latest_entry,b=S.detail.bed;
+  let a=r&&r.assessment, src='draft';
+  if(!a&&r&&r.fields){a=null}
+  let news,q,gcs,wells,aki,risk,reasons=[],pearl,bd={};
+  if(a){({news2:news,qsofa:q,gcs,wells_dvt_risk:wells,aki_flag:aki,risk,reasons,teaching_pearl:pearl,news2_breakdown:bd}=a)}
+  else if(e){src='saved';news=e.news2_score;q=e.qsofa_score;gcs=e.gcs_score;wells=e.wells_dvt_risk;aki=!!e.aki_flag;risk=b.risk_level;pearl=e.teaching_pearl}
+  const nC=news==null?'':news>=7?'RED':news>=5?'AMBER':'GREEN';
+  const cell=(l,v,c='')=>`<div class="sc ${c}"><div class="l">${l}</div><div class="v">${v??'—'}</div></div>`;
+  $('scores').innerHTML=cell('NEWS2',news,nC)+cell('qSOFA',q,q>=2?'RED':'')+cell('GCS',gcs)+cell('Wells',wells?wells.slice(0,3):null,wells==='HIGH'?'RED':'')+cell('AKI',aki==null?null:aki?'Yes':'No',aki?'RED':'');
+  $('breakdown').innerHTML=Object.entries(bd||{}).map(([k,v])=>`<span class="p${v}">${BDL[k]} +${v}</span>`).join('');
+  const rb=$('risk');
+  if(!a&&!e){rb.className='riskbar NONE';rb.innerHTML=r&&r.missing?`<span>Collecting: still need ${r.missing.length} field(s)</span>`:'Awaiting round'}
+  else{rb.className='riskbar '+risk;rb.innerHTML=`<span>${risk}${reasons.length?' · '+esc(reasons.join(' · ')):''}</span><span>${src==='draft'?(r.status==='confirmed'?'✓ logged to HIS':'pending confirm'):'last saved round'}</span>`}
+  const p=$('pearl');p.classList.toggle('hidden',!pearl);p.innerHTML='<b>Bedside pearl:</b> '+esc(pearl);
+}
+function renderIsbar(){
+  const x=(S.detail.escalations||[])[0],el=$('isbar');
+  if(!x){el.classList.add('hidden');return}
+  el.className='isbar '+x.severity+(x.acknowledged?' acked':'');
+  el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b style="color:var(--${x.severity==='RED'?'red':'amber'})">🚨 ISBAR senior escalation · ${x.severity}</b><span class="tag ${x.severity}">#${x.escalation_id} · ${x.created_at.slice(11,16)} UTC</span></div><dl>${Object.entries(x.isbar_payload).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl><div style="font-size:12.5px;margin-bottom:8px"><b>Pending labs:</b> ${x.pending_labs.map(esc).join(' · ')}</div>${x.acknowledged?'<b style="color:var(--green)">✓ Acknowledged by senior</b>':`<button class="btn red" id="ackBtn">Acknowledge (Senior)</button>`}`;
+  const btn=$('ackBtn');if(btn)btn.onclick=async()=>{btn.disabled=true;await api(`/api/escalations/${x.escalation_id}/ack`,{method:'POST'});toast('Escalation acknowledged');refresh()};
+}
+function renderDischarge(){
+  const show=mode()==='DISCHARGE',b=S.detail.bed,ready=b.status==='DISCHARGED';
+  $('discharge').classList.toggle('hidden',!show);
+  $('disText').innerHTML=ready?`Summary ready for <b>${esc(b.patient_name)}</b>. Family audio plays in the language chosen in the top bar.`:'Complete the 3-turn discharge round (diagnosis, procedure, course → meds and vitals → confirm) to unlock the PDF and family audio.';
+  $('pdfBtn').disabled=$('audioBtn').disabled=!ready;
+}
+
+// ---------------- conversation
+function say(cls,who,txt){(S.convo[S.sel]=S.convo[S.sel]||[]).push({cls,who,txt});renderConvo()}
+function renderConvo(){
+  const c=$('convo'),list=S.convo[S.sel]||[];
+  c.innerHTML=list.length?list.map(m=>`<div class="msg ${m.cls}"><small>${esc(m.who)}</small>${esc(m.txt)}</div>`).join(''):`<div class="empty">Hold the mic and speak the bedside note${S.scripts[S.sel]?', or press "Simulate Turn 1" to play the demo script for this bed':''}.</div>`;
+  c.scrollTop=c.scrollHeight;
+}
+
+async function sendTurn(text,who='Doctor'){
+  text=(text||'').trim();if(!text)return;
+  say('doc',who,text);
+  let r;
+  try{r=await api('/api/rounds/turn',{method:'POST',body:JSON.stringify({bed_id:S.sel,scenario_mode:mode(),transcript:text,language:lang()})})}
+  catch(e){say('bad','Error',e.message);return}
+  const cls={rejected:'bad',discharge_blocked:'bad',error:'bad',confirmed:'ok'}[r.status]||'ai';
+  say(cls,'WardGuard · '+r.status.replace('_',' '),r.talkback);
+  speak(r.talkback);
+  S.resp[S.sel]=r.status==='cancelled'?null:r;
+  return r;
+}
+async function refresh(){await loadBeds();await loadDetail();await loadAudit()}
+
+document.querySelectorAll('#sim button[data-t]').forEach(x=>x.onclick=async()=>{
+  const sc=S.scripts[S.sel],n=+x.dataset.t;if(!sc)return;
+  if(mode()!==sc.scenario){S.mode[S.sel]=sc.scenario}
+  x.disabled=true;
+  const r=await sendTurn(sc.turns[n-1],'Doctor (simulated)');
+  if(r&&['need_more','awaiting_confirm','confirmed'].includes(r.status))S.sim[S.sel]=n;
+  if(r&&r.status==='confirmed')S.sim[S.sel]=3;
+  await refresh();
+});
+$('simBad').onclick=async()=>{await sendTurn('Sats 9 on room air','Doctor (simulated mishearing)');refresh()};
+$('typer').onsubmit=async e=>{e.preventDefault();const t=$('typeIn').value;$('typeIn').value='';await sendTurn(t);refresh()};
+$('confirmBtn').onclick=async()=>{
+  say('doc','Doctor','[Confirm button]');
+  const r=await api('/api/rounds/confirm',{method:'POST',body:JSON.stringify({bed_id:S.sel,voice_confirmed:false})});
+  say(r.status==='confirmed'?'ok':'ai','WardGuard · '+r.status,r.talkback);speak(r.talkback);S.resp[S.sel]=r;if(r.status==='confirmed')S.sim[S.sel]=3;refresh();
+};
+$('cancelBtn').onclick=async()=>{await api('/api/rounds/cancel',{method:'POST',body:JSON.stringify({bed_id:S.sel})});S.resp[S.sel]=null;S.sim[S.sel]=0;say('ai','WardGuard','Draft cancelled. Nothing was saved.');renderWorkspace()};
+
+// ---------------- talkback (Sarvam bulbul or browser speechSynthesis)
+let audioEl=null;
+function ttsLang(l){return l==='codemix'?'hi-IN':l}
+function browserSpeak(text,l){
+  if(!window.speechSynthesis)return false;
+  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=l;u.rate=1.02;
+    const v=speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')===l)||speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')==='en-IN');if(v)u.voice=v;
+    speechSynthesis.speak(u);return true}catch(e){return false}
+}
+function hasBrowserVoice(l){try{return speechSynthesis.getVoices().some(v=>v.lang.replace('_','-')===l)}catch(e){return false}}
+async function speak(text,{force=false,language=null,translate=true}={}){
+  if(!force&&!$('talkback').checked)return;
+  const l=language||lang();
+  if(S.config.sarvam_configured){
+    try{const r=await api('/api/voice/tts',{method:'POST',body:JSON.stringify({text,language:l,translate:translate&&ttsLang(l)!=='en-IN'})});
+      if(r.status==='ok'){if(audioEl)audioEl.pause();audioEl=new Audio('data:audio/wav;base64,'+r.audio_base64);await audioEl.play().catch(()=>{});return}
+      toast('Sarvam TTS: '+(r.message||r.status)+'. Using browser voice.')}catch(e){}
+  }
+  browserSpeak(text,language?ttsLang(l):'en-IN');
+}
+
+// ---------------- discharge outputs
+$('pdfBtn').onclick=async()=>{
+  const r=await fetch(`/api/beds/${S.sel}/discharge-pdf`);
+  if(!r.ok){const j=await r.json().catch(()=>({}));toast(j.message||'PDF not ready');return}
+  const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=`WardGuard_Discharge_${S.sel}.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(url),4000);
+  toast('PDF generated and logged to HIS');loadAudit();
+};
+$('audioBtn').onclick=async()=>{
+  const r=await api(`/api/beds/${S.sel}/family-script?lang=${encodeURIComponent(lang())}`);
+  say('ai',`Family audio · ${r.language} · ${r.source.replace(/_/g,' ')}`,r.text+(r.note?`\n(${r.note})`:''));
+  if(!S.config.sarvam_configured&&r.language!=='en-IN'&&!hasBrowserVoice(r.language))toast(`No ${r.language} voice installed in this browser. Text shown; add a Sarvam key for audio.`);
+  speak(r.text,{force:true,language:r.language,translate:false});
+};
+
+// ---------------- microphone
+const mic=$('mic');let rec=null,recText='',mediaRec=null,chunks=[],holding=false;
+function startTalk(){
+  if(holding||mic.disabled)return;holding=true;mic.classList.add('live');
+  if(window.speechSynthesis)speechSynthesis.cancel();
+  if(S.config.sarvam_configured)startRecorder();else startBrowserSR();
+}
+function stopTalk(){
+  if(!holding)return;holding=false;mic.classList.remove('live');
+  if(mediaRec&&mediaRec.state==='recording')mediaRec.stop();
+  if(rec){try{rec.stop()}catch(e){}}
+}
+function startBrowserSR(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return;
+  recText='';rec=new SR();rec.lang='en-IN';rec.continuous=true;rec.interimResults=true;
+  rec.onresult=e=>{let fin='',int='';for(const r of e.results){(r.isFinal?(fin+=r[0].transcript+' '):(int+=r[0].transcript))}recText=fin;$('typeIn').value=(fin+int).trim()};
+  rec.onerror=e=>{if(e.error!=='no-speech'&&e.error!=='aborted')toast('Speech recognition: '+e.error)};
+  rec.onend=async()=>{const t=(recText||$('typeIn').value).trim();rec=null;$('typeIn').value='';if(t){await sendTurn(t);refresh()}};
+  try{rec.start()}catch(e){toast('Could not start the microphone')}
+}
+async function startRecorder(){
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    chunks=[];mediaRec=new MediaRecorder(stream);
+    mediaRec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+    mediaRec.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());mic.classList.add('busy');
+      try{const wav=await toWav16k(new Blob(chunks,{type:mediaRec.mimeType}));const fd=new FormData();fd.append('audio',wav,'turn.wav');fd.append('language',lang());
+        const r=await api('/api/voice/stt',{method:'POST',body:fd});
+        if(r.status==='ok'&&r.transcript){await sendTurn(r.transcript,`Doctor (Sarvam ${r.model})`);refresh()}
+        else toast('Sarvam STT: '+(r.message||'no speech detected'));
+      }catch(e){toast('Recording failed: '+e.message)}finally{mic.classList.remove('busy')}};
+    mediaRec.start();
+    if(!holding)mediaRec.stop();
+  }catch(e){holding=false;mic.classList.remove('live');toast('Microphone blocked. Allow mic access (works on localhost or HTTPS).')}
+}
+async function toWav16k(blob){ // decode browser audio, resample to 16 kHz mono PCM WAV for Sarvam
+  const buf=await blob.arrayBuffer();const ctx=new (window.AudioContext||window.webkitAudioContext)();
+  const audio=await ctx.decodeAudioData(buf);ctx.close();
+  const off=new OfflineAudioContext(1,Math.ceil(audio.duration*16000),16000);const src=off.createBufferSource();src.buffer=audio;src.connect(off.destination);src.start();
+  const pcm=(await off.startRendering()).getChannelData(0);
+  const out=new DataView(new ArrayBuffer(44+pcm.length*2));const w=(o,s)=>[...s].forEach((c,i)=>out.setUint8(o+i,c.charCodeAt(0)));
+  w(0,'RIFF');out.setUint32(4,36+pcm.length*2,true);w(8,'WAVE');w(12,'fmt ');out.setUint32(16,16,true);out.setUint16(20,1,true);out.setUint16(22,1,true);out.setUint32(24,16000,true);out.setUint32(28,32000,true);out.setUint16(32,2,true);out.setUint16(34,16,true);w(36,'data');out.setUint32(40,pcm.length*2,true);
+  for(let i=0;i<pcm.length;i++){const s=Math.max(-1,Math.min(1,pcm[i]));out.setInt16(44+i*2,s<0?s*0x8000:s*0x7fff,true)}
+  return new Blob([out],{type:'audio/wav'});
+}
+mic.addEventListener('pointerdown',e=>{e.preventDefault();startTalk()});
+['pointerup','pointerleave','pointercancel'].forEach(ev=>mic.addEventListener(ev,stopTalk));
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){e.preventDefault();startTalk()}});
+document.addEventListener('keyup',e=>{if(e.code==='Space')stopTalk()});
+
+// ---------------- audit + live polling
+let lastAuditTop=0;
+async function loadAudit(){
+  const rows=await api('/api/audit?limit=12');
+  $('auditEmpty').classList.toggle('hidden',rows.length>0);
+  $('audit').innerHTML=rows.map(r=>`<tr class="${r.log_id>lastAuditTop&&lastAuditTop?'fresh':''}"><td>${r.log_id}</td><td>${r.created_at.slice(11)}</td><td>${r.bed_id}</td><td><span class="tag ${r.action_type==='VALIDATION_REJECTED'?'RED':r.action_type==='HIS_WRITEBACK'?'GREEN':'AMBER'}">${r.action_type}</span></td><td>${r.voice_confirmed?'✓':''}</td></tr>`).join('');
+  lastAuditTop=rows.length?rows[0].log_id:0;
+}
+async function poll(){try{const {version}=await api('/api/db/version');if(version!==S.version){S.version=version;await refresh()}}catch(e){}}
+
+// ---------------- settings / reset / language
+$('settingsBtn').onclick=()=>$('modal').classList.remove('hidden');
+$('mClose').onclick=()=>$('modal').classList.add('hidden');
+$('mSave').onclick=async()=>{const k=$('keyIn').value.trim();if(!k)return;try{await api('/api/config/sarvam-key',{method:'POST',body:JSON.stringify({api_key:k})});$('keyIn').value='';await loadConfig();toast('Sarvam key active')}catch(e){toast('Key rejected: '+e.message)}};
+$('mClear').onclick=async()=>{await api('/api/config/sarvam-key',{method:'DELETE'});await loadConfig();toast('Runtime key removed')};
+$('resetBtn').onclick=async()=>{if(!confirm('Reset the demo? This wipes all rounds, escalations and audit rows and reseeds the 6 beds.'))return;await api('/api/demo/reset',{method:'POST'});S.convo={};S.resp={};S.sim={};S.mode={};lastAuditTop=0;S.sel='C-14';await refresh();renderConvo();toast('Demo reset')};
+$('lang').value=store.get('wg-lang','en-IN');
+$('lang').onchange=()=>{store.set('wg-lang',lang());updateMicHint()};
+if(window.speechSynthesis)speechSynthesis.onvoiceschanged=()=>{};
+
+(async function init(){
+  S.sel=store.get('wg-bed','C-14');
+  await loadConfig();S.scripts=await api('/api/demo/scripts');
+  await loadBeds();if(!S.beds.some(b=>b.bed_id===S.sel))S.sel='C-14';
+  await selectBed(S.sel);await loadAudit();S.version=(await api('/api/db/version')).version;
+  setInterval(poll,1500);
+})();
+</script>
+</body>
+</html>

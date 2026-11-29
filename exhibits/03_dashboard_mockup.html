@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WardGuard DB Dashboard</title>
+<style>
+:root{--bg:#f3f5f8;--panel:#fff;--ink:#0b1320;--muted:#5a6577;--line:#dde2e9;--accent:#0f6fd6;--accent-soft:#e6effb;--new:#e3f3e8;--newink:#18753a;--upd:#fff2db;--updink:#a86200;--red:#c62828;--red-soft:#fdeaea;--chip:#f1f3f6;--code:#0f172a;--codeink:#dbe4ee}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0a0f16;--panel:#121923;--ink:#e7edf4;--muted:#93a0b0;--line:#253040;--accent:#4c9bff;--accent-soft:#13294a;--new:#10301b;--newink:#4cc777;--upd:#3a2a0f;--updink:#ffb547;--red:#ff6b6b;--red-soft:#3b1515;--chip:#1a2330;--code:#070b11;--codeink:#cfd9e4}}
+:root[data-theme="dark"]{--bg:#0a0f16;--panel:#121923;--ink:#e7edf4;--muted:#93a0b0;--line:#253040;--accent:#4c9bff;--accent-soft:#13294a;--new:#10301b;--newink:#4cc777;--upd:#3a2a0f;--updink:#ffb547;--red:#ff6b6b;--red-soft:#3b1515;--chip:#1a2330;--code:#070b11;--codeink:#cfd9e4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.mockbar{background:var(--upd);color:var(--updink);font-size:12.5px;text-align:center;padding:5px 16px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:18px;margin:0}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--newink);font-weight:700}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--newink);animation:bl 1.4s infinite}
+@keyframes bl{50%{opacity:.25}}
+.spacer{flex:1}
+.btn{border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:8px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--accent)}
+.wrap{max-width:1360px;margin:0 auto;padding:14px 16px 40px}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:14px}
+@media (max-width:900px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.kpi .l{font-size:11.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.kpi .v{font-size:26px;font-weight:800;line-height:1.2}
+.kpi .d{font-size:12px;color:var(--newink);font-weight:700;min-height:18px}
+.grid{display:grid;grid-template-columns:1fr 340px;gap:14px}
+@media (max-width:1100px){.grid{grid-template-columns:1fr}}
+.tables{display:flex;flex-direction:column;gap:14px;min-width:0}
+.tcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.tcard h2{margin:0;padding:9px 12px;font-size:14px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);font-family:ui-monospace,Menlo,monospace}
+.tcard h2 .n{font-family:system-ui;font-size:12px;background:var(--chip);border-radius:999px;padding:1px 8px;color:var(--muted)}
+.tcard h2 .why{font-family:system-ui;font-weight:500;color:var(--muted);font-size:12.5px;margin-left:auto}
+.scroll{overflow-x:auto;max-height:280px;overflow-y:auto}
+table{border-collapse:collapse;width:100%;font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+th,td{padding:5px 9px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{position:sticky;top:0;background:var(--panel);color:var(--muted);font-weight:600;font-size:11.5px}
+tr.new td{animation:nw 3s}
+@keyframes nw{0%{background:var(--new)}100%{background:transparent}}
+td.upd{animation:up 3s;font-weight:700}
+@keyframes up{0%{background:var(--upd);color:var(--updink)}100%{background:transparent}}
+.empty td{color:var(--muted);font-style:italic;font-family:system-ui}
+.v-RED{color:var(--red);font-weight:700}.v-AMBER{color:var(--updink);font-weight:700}.v-GREEN{color:var(--newink);font-weight:700}
+.side{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.card h3{margin:0 0 8px;font-size:12.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.feed{display:flex;flex-direction:column;gap:6px;max-height:420px;overflow-y:auto}
+.ev{border-left:3px solid var(--accent);padding:4px 8px;font-size:12.5px;background:var(--chip);border-radius:0 6px 6px 0}
+.ev.INSERT{border-color:var(--newink)} .ev.UPDATE{border-color:var(--updink)} .ev.REJECT{border-color:var(--red);background:var(--red-soft)}
+.ev code{font-size:11.5px}
+.ev .t{color:var(--muted);font-size:11px}
+pre{background:var(--code);color:var(--codeink);border-radius:8px;padding:10px;font:11.5px/1.5 ui-monospace,Menlo,monospace;overflow-x:auto;margin:0}
+.note{font-size:12.5px;color:var(--muted)}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="mockbar">DESIGN MOCKUP. The real page is served at <code>/dashboard</code> and polls <code>GET /api/db/snapshot</code>. Here, rows come from the <a href="02_app_mockup.html" target="_blank">app mockup</a> in another tab, or from "Replay demo".</div>
+<header>
+  <h1>▦ wardguard.db · live tables</h1>
+  <span class="live"><i></i>LIVE · polling every 1.5 s</span>
+  <span class="note" id="ver">data_version 1</span>
+  <div class="spacer"></div>
+  <button class="btn" id="replay">▶ Replay demo (3 scenarios)</button>
+  <button class="btn ghost" id="reset">↺ Reset</button>
+</header>
+<div class="wrap">
+  <div class="kpis" id="kpis"></div>
+  <div class="grid">
+    <div class="tables" id="tables"></div>
+    <div class="side">
+      <div class="card"><h3>Change feed</h3><div class="feed" id="feed"><div class="note">Waiting for writes…</div></div></div>
+      <div class="card"><h3>How "live" works</h3>
+        <pre>// dashboard.html
+every 1.5 s:
+  GET /api/db/snapshot?since=&lt;version&gt;
+  → 304 if nothing changed
+  → {version, tables:{beds:[…], …}}
+  diff rows by primary key
+  green flash = new row
+  amber flash = changed cell</pre>
+        <p class="note" style="margin:8px 0 0">The version number comes from a counter the confirm transaction bumps, so an idle dashboard costs almost nothing. The endpoint is read-only and never exposes the Sarvam key.</p>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const SCHEMA={
+ beds:{pk:'bed_id',why:'master · updated on confirm',cols:['bed_id','ward_type','patient_name','age','sex','admitting_diagnosis','allergies','risk_level','latest_news2','status']},
+ clinical_entries:{pk:'entry_id',why:'append-only rounds',cols:['entry_id','bed_id','scenario_mode','respiration_rate','spo2_percent','systolic_bp','diastolic_bp','pulse_rate','temperature_c','consciousness_acvpu','urine_output_6h_ml','drain_output_ml','dvt_signs','news2_score','qsofa_score','wells_dvt_risk','aki_flag','confirmed_by_voice','created_at']},
+ escalations:{pk:'escalation_id',why:'ISBAR queue for seniors',cols:['escalation_id','bed_id','entry_id','severity','trigger_reason','pending_labs','acknowledged','created_at']},
+ his_audit_log:{pk:'log_id',why:'every write-back + rejection',cols:['log_id','bed_id','action_type','target_system','voice_confirmed','created_at']}
+};
+const SEED=()=>({beds:[
+ {bed_id:'C-14',ward_type:'CASUALTY',patient_name:'Ramesh Kumar',age:58,sex:'M',admitting_diagnosis:'High fever & abdominal pain',allergies:'Penicillin',risk_level:'AMBER',latest_news2:null,status:'ADMITTED'},
+ {bed_id:'C-08',ward_type:'CASUALTY',patient_name:'Suresh Gowda',age:67,sex:'M',admitting_diagnosis:'Community-acquired pneumonia',allergies:'None',risk_level:'AMBER',latest_news2:4,status:'ADMITTED'},
+ {bed_id:'C-03',ward_type:'CASUALTY',patient_name:'Anita Sharma',age:34,sex:'F',admitting_diagnosis:'Dengue fever monitoring',allergies:'None',risk_level:'GREEN',latest_news2:1,status:'ADMITTED'},
+ {bed_id:'P-22',ward_type:'POST_OP',patient_name:'Kavita Devi',age:62,sex:'F',admitting_diagnosis:'Day 2 post-laparotomy',allergies:'Sulfa',risk_level:'AMBER',latest_news2:null,status:'ADMITTED'},
+ {bed_id:'P-19',ward_type:'POST_OP',patient_name:'Mohammed Irfan',age:49,sex:'M',admitting_diagnosis:'Day 1 post-appendectomy',allergies:'None',risk_level:'GREEN',latest_news2:0,status:'ADMITTED'},
+ {bed_id:'P-15',ward_type:'POST_OP',patient_name:'Lakshmi Narayanan',age:71,sex:'F',admitting_diagnosis:'Day 3 post hip replacement',allergies:'None',risk_level:'GREEN',latest_news2:0,status:'DISCHARGE_READY'}],
+ clinical_entries:[],escalations:[],his_audit_log:[]});
+let db=SEED(),ver=1,fresh={},writes=0;
+const now=()=>new Date().toISOString().slice(11,19);
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function apply(op){
+ const T=SCHEMA[op.table],rows=db[op.table];
+ if(op.op==='INSERT'){const r={...op.row};if(T.cols.includes('created_at'))r.created_at=now();if(op.table==='his_audit_log'&&!r.target_system)r.target_system='HOSPITAL_HIS_EMR';rows.push(r);fresh[op.table+':'+r[T.pk]]='row'}
+ else{const r=rows.find(x=>Object.entries(op.where).every(([k,v])=>x[k]===v));if(r){Object.entries(op.set).forEach(([k,v])=>{if(r[k]!==v){r[k]=v;fresh[op.table+':'+r[T.pk]+':'+k]='cell'}})}}
+ writes++;feed(op);
+}
+function feed(op){const f=document.getElementById('feed');if(f.querySelector('.note'))f.innerHTML='';
+ const rej=op.row&&op.row.action_type==='VALIDATION_REJECTED';
+ const d=document.createElement('div');d.className='ev '+(rej?'REJECT':op.op);
+ const body=op.op==='INSERT'?Object.entries(op.row).slice(0,4).map(([k,v])=>`${k}=${v}`).join(', '):`SET ${Object.entries(op.set).map(([k,v])=>`${k}=${v}`).join(', ')} WHERE ${Object.entries(op.where).map(([k,v])=>`${k}=${v}`).join('')}`;
+ d.innerHTML=`<span class="t">${now()} · v${ver}</span><br><b>${op.op}</b> <code>${op.table}</code><br><code>${esc(body)}</code>`;f.prepend(d)}
+function render(){
+ document.getElementById('ver').textContent='data_version '+ver;
+ const red=db.beds.filter(b=>b.risk_level==='RED').length, open=db.escalations.filter(e=>!e.acknowledged).length;
+ document.getElementById('kpis').innerHTML=[['beds',db.beds.length,''],['clinical_entries',db.clinical_entries.length,''],['escalations (open)',open,''],['his_audit_log',db.his_audit_log.length,''],['RED beds',red,'']].map(([l,v])=>`<div class="kpi"><div class="l">${l}</div><div class="v ${l==='RED beds'&&v?'v-RED':''}">${v}</div><div class="d"></div></div>`).join('');
+ document.getElementById('tables').innerHTML=Object.entries(SCHEMA).map(([t,S])=>{
+  const rows=t==='beds'?db.beds:[...db[t]].reverse();
+  return `<div class="tcard"><h2>${t}<span class="n">${db[t].length} rows</span><span class="why">${S.why}</span></h2><div class="scroll"><table><thead><tr>${S.cols.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(r=>{const id=r[S.pk];return `<tr class="${fresh[t+':'+id]?'new':''}">${S.cols.map(c=>{const v=r[c]??'NULL';return `<td class="${fresh[t+':'+id+':'+c]?'upd':''} ${['risk_level','severity'].includes(c)?'v-'+v:''}">${esc(v)}</td>`}).join('')}</tr>`}).join(''):`<tr class="empty"><td colspan="${S.cols.length}">empty: rows appear on "confirm"</td></tr>`}</tbody></table></div></div>`}).join('');
+ fresh={};
+}
+function batch(ops){ver++;ops.forEach(apply);render()}
+try{const bc=new BroadcastChannel('wardguard-demo');bc.onmessage=e=>{if(e.data.reset){doReset();return}batch(e.data.ops.map(o=>enrich(o)))}}catch(e){}
+function enrich(o){ // the app mockup sends a subset; fill realistic vitals for display
+ if(o.table==='clinical_entries'){const V={'C-14':{respiration_rate:22,spo2_percent:96,systolic_bp:92,diastolic_bp:60,pulse_rate:118,temperature_c:38.9,consciousness_acvpu:'A'},'P-22':{respiration_rate:20,spo2_percent:95,systolic_bp:108,diastolic_bp:70,pulse_rate:104,temperature_c:37.8,consciousness_acvpu:'A',urine_output_6h_ml:90,drain_output_ml:250,dvt_signs:1},'P-15':{respiration_rate:16,spo2_percent:98,systolic_bp:128,diastolic_bp:78,pulse_rate:80,temperature_c:36.8,consciousness_acvpu:'A'}}[o.row.bed_id]||{};o.row={...o.row,...V}}
+ return o}
+const DEMO=[
+ [{table:'his_audit_log',op:'INSERT',row:{log_id:1,bed_id:'C-08',action_type:'VALIDATION_REJECTED',voice_confirmed:0}}],
+ [{table:'clinical_entries',op:'INSERT',row:{entry_id:1,bed_id:'C-14',scenario_mode:'CASUALTY',news2_score:7,qsofa_score:2,wells_dvt_risk:null,aki_flag:0,confirmed_by_voice:1}},{table:'escalations',op:'INSERT',row:{escalation_id:1,bed_id:'C-14',entry_id:1,severity:'RED',trigger_reason:'NEWS2 7 · qSOFA 2 · acute abdomen',pending_labs:'["Lactate","Blood cultures ×2","CBC"]',acknowledged:0}},{table:'beds',op:'UPDATE',where:{bed_id:'C-14'},set:{risk_level:'RED',latest_news2:7}},{table:'his_audit_log',op:'INSERT',row:{log_id:2,bed_id:'C-14',action_type:'HIS_WRITEBACK',voice_confirmed:1}}],
+ [{table:'escalations',op:'UPDATE',where:{escalation_id:1},set:{acknowledged:1}}],
+ [{table:'clinical_entries',op:'INSERT',row:{entry_id:2,bed_id:'P-22',scenario_mode:'POST_OP',news2_score:3,qsofa_score:0,wells_dvt_risk:'HIGH',aki_flag:1,confirmed_by_voice:1}},{table:'escalations',op:'INSERT',row:{escalation_id:2,bed_id:'P-22',entry_id:2,severity:'RED',trigger_reason:'Wells HIGH · AKI · drain 250 ml',pending_labs:'["Hb","Creatinine","Doppler"]',acknowledged:0}},{table:'beds',op:'UPDATE',where:{bed_id:'P-22'},set:{risk_level:'RED',latest_news2:3}},{table:'his_audit_log',op:'INSERT',row:{log_id:3,bed_id:'P-22',action_type:'HIS_WRITEBACK',voice_confirmed:1}}],
+ [{table:'clinical_entries',op:'INSERT',row:{entry_id:3,bed_id:'P-15',scenario_mode:'DISCHARGE',news2_score:0,qsofa_score:0,wells_dvt_risk:'LOW',aki_flag:0,confirmed_by_voice:1}},{table:'beds',op:'UPDATE',where:{bed_id:'P-15'},set:{status:'DISCHARGED'}},{table:'his_audit_log',op:'INSERT',row:{log_id:4,bed_id:'P-15',action_type:'HIS_WRITEBACK',voice_confirmed:1}}],
+ [{table:'his_audit_log',op:'INSERT',row:{log_id:5,bed_id:'P-15',action_type:'DISCHARGE_PDF_GENERATED',voice_confirmed:1}}]
+];
+let timer=null;
+function doReset(){clearInterval(timer);db=SEED();ver++;writes=0;document.getElementById('feed').innerHTML='<div class="note">Waiting for writes…</div>';render()}
+document.getElementById('reset').onclick=doReset;
+document.getElementById('replay').onclick=()=>{doReset();let i=0;timer=setInterval(()=>{if(i>=DEMO.length){clearInterval(timer);return}batch(DEMO[i++].map(o=>enrich(JSON.parse(JSON.stringify(o)))))},1800)};
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,232 @@
+"""WardGuard verification suite: scoring maths, data sanctity, zero-key boot, demo flows.
+
+Run:  docker compose run --rm wardguard pytest -q
+"""
+import os
+import sqlite3
+import tempfile
+
+import pytest
+
+_tmp = tempfile.mkdtemp()
+os.environ["DATABASE_PATH"] = os.path.join(_tmp, "test.db")
+os.environ.pop("SARVAM_API_KEY", None)
+os.environ.pop("GEMINI_API_KEY", None)
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import clinical_engine as e  # noqa: E402
+from app import database as db  # noqa: E402
+from app.main import app  # noqa: E402
+
+CASUALTY_BED = {"bed_id": "C-14", "ward_type": "CASUALTY", "patient_name": "Ramesh Kumar", "age": 58, "sex": "M",
+                "admitting_diagnosis": "High fever & abdominal pain", "allergies": "Penicillin"}
+POSTOP_BED = {**CASUALTY_BED, "bed_id": "P-22", "ward_type": "POST_OP", "allergies": "Sulfa"}
+
+NORMAL = dict(respiration_rate=16, spo2_percent=98, on_supplemental_o2=False, systolic_bp=120, diastolic_bp=80,
+              pulse_rate=72, temperature_c=37.0, consciousness_acvpu="A")
+
+
+@pytest.fixture()
+def client():
+    with TestClient(app) as c:
+        c.post("/api/demo/reset")
+        yield c
+
+
+# ------------------------------------------------------------- 1. scoring maths
+
+def test_news2_normal_is_zero():
+    assert e.compute_news2(NORMAL)[0] == 0
+
+
+def test_news2_c14_demo_is_exactly_7():
+    f = dict(NORMAL, systolic_bp=92, diastolic_bp=60, pulse_rate=118, temperature_c=38.9, respiration_rate=22, spo2_percent=96)
+    score, b = e.compute_news2(f)
+    assert score == 7
+    assert b == {"respiration_rate": 2, "spo2_percent": 0, "on_supplemental_o2": 0, "systolic_bp": 2,
+                 "pulse_rate": 2, "consciousness_acvpu": 0, "temperature_c": 1}
+
+
+@pytest.mark.parametrize("fn,cases", [
+    (e.news2_rr, [(8, 3), (9, 1), (11, 1), (12, 0), (20, 0), (21, 2), (24, 2), (25, 3)]),
+    (e.news2_spo2, [(91, 3), (92, 2), (93, 2), (94, 1), (95, 1), (96, 0)]),
+    (e.news2_sbp, [(90, 3), (91, 2), (100, 2), (101, 1), (110, 1), (111, 0), (219, 0), (220, 3)]),
+    (e.news2_pulse, [(40, 3), (41, 1), (50, 1), (51, 0), (90, 0), (91, 1), (110, 1), (111, 2), (130, 2), (131, 3)]),
+    (e.news2_temp, [(35.0, 3), (35.1, 1), (36.0, 1), (36.1, 0), (38.0, 0), (38.1, 1), (39.0, 1), (39.1, 2)]),
+])
+def test_news2_band_boundaries(fn, cases):
+    for value, pts in cases:
+        assert fn(value) == pts, (fn.__name__, value)
+
+
+def test_news2_oxygen_and_consciousness():
+    assert e.compute_news2(dict(NORMAL, on_supplemental_o2=True))[0] == 2
+    for c in "CVPU":
+        assert e.compute_news2(dict(NORMAL, consciousness_acvpu=c))[0] == 3
+
+
+def test_news2_missing_input_returns_none():
+    f = dict(NORMAL)
+    del f["respiration_rate"]
+    assert e.compute_news2(f) is None
+
+
+def test_qsofa():
+    assert e.compute_qsofa(NORMAL) == 0
+    assert e.compute_qsofa(dict(NORMAL, respiration_rate=22, systolic_bp=100)) == 2
+    assert e.compute_qsofa(dict(NORMAL, respiration_rate=22, systolic_bp=100, consciousness_acvpu="C")) == 3
+    assert e.compute_qsofa(dict(NORMAL, gcs_score=14)) == 1
+
+
+def test_wells_and_aki():
+    assert e.compute_wells({"dvt_signs": True}, recent_surgery=True) == "HIGH"
+    assert e.compute_wells({"dvt_signs": False}, recent_surgery=True) == "MODERATE"
+    assert e.compute_wells({}, recent_surgery=False) is None
+    assert e.compute_aki({"urine_output_6h_ml": 199}) is True
+    assert e.compute_aki({"urine_output_6h_ml": 200}) is False
+    assert e.compute_aki({}) is False
+
+
+def test_risk_tree():
+    assert e.assess(NORMAL, "CASUALTY", CASUALTY_BED).risk == "GREEN"
+    # single parameter scoring 3 -> AMBER
+    assert e.assess(dict(NORMAL, spo2_percent=91), "CASUALTY", CASUALTY_BED).risk == "AMBER"
+    # NEWS2 5 + acute abdomen -> RED
+    f = dict(NORMAL, respiration_rate=21, pulse_rate=115, systolic_bp=105, abdomen_flags=["guarding"])
+    a = e.assess(f, "CASUALTY", CASUALTY_BED)
+    assert a.news2 == 5 and a.risk == "RED"
+    # Post-op: two red flags -> RED even with a low NEWS2
+    p = dict(NORMAL, dvt_signs=True, urine_output_6h_ml=90)
+    a = e.assess(p, "POST_OP", POSTOP_BED)
+    assert a.news2 == 0 and a.wells_dvt_risk == "HIGH" and a.aki_flag and a.risk == "RED"
+    # Post-op: one flag -> AMBER
+    assert e.assess(dict(NORMAL, urine_output_6h_ml=150), "POST_OP", POSTOP_BED).risk == "AMBER"
+
+
+def test_hinglish_parser():
+    r = e.parse_transcript("Bed C-14, BP 92 by 60, sats 93 on room air, pulse 118, temp 38.9, "
+                           "pet mein guarding aur rigidity hai, skin thandi aur clammy, resp rate 26, newly confused")
+    f = r.fields
+    assert r.mentioned_bed == "C-14"
+    assert (f["systolic_bp"], f["diastolic_bp"], f["spo2_percent"], f["pulse_rate"]) == (92, 60, 93, 118)
+    assert f["temperature_c"] == 38.9 and f["respiration_rate"] == 26
+    assert f["on_supplemental_o2"] is False and f["consciousness_acvpu"] == "C"
+    assert f["skin_status"] == "COLD_CLAMMY" and set(f["abdomen_flags"]) == {"guarding", "rigidity"}
+
+
+def test_postop_parser_and_number_words():
+    f = e.parse_transcript("drain output 250 ml, NG tube 450 ml, urine output 90 ml, calf swelling").fields
+    assert (f["drain_output_ml"], f["ng_output_ml"], f["urine_output_6h_ml"], f["dvt_signs"]) == (250, 450, 90, True)
+    f = e.parse_transcript("BP ninety two by sixty, temp thirty eight point nine, on 4 litres oxygen").fields
+    assert (f["systolic_bp"], f["diastolic_bp"], f["temperature_c"], f["on_supplemental_o2"]) == (92, 60, 38.9, True)
+    assert "abdomen_flags" not in e.parse_transcript("no guarding, abdomen soft").fields
+    assert e.parse_transcript("temp 101.5").fields["temperature_c"] == 38.6  # Fahrenheit converted
+
+
+# ------------------------------------------------------------- 2. data sanctity
+
+def _raw_insert(**vals):
+    conn = db.connect()
+    try:
+        cols = ", ".join(["bed_id", "scenario_mode", "raw_transcript", *vals])
+        conn.execute(f"INSERT INTO clinical_entries ({cols}) VALUES ({', '.join(['?'] * (3 + len(vals)))})",
+                     ("C-14", "CASUALTY", "test", *vals.values()))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_sqlite_rejects_impossible_spo2(client):
+    with pytest.raises(sqlite3.IntegrityError):
+        _raw_insert(spo2_percent=10)
+
+
+def test_sqlite_rejects_systolic_below_diastolic(client):
+    with pytest.raises(sqlite3.IntegrityError):
+        _raw_insert(systolic_bp=60, diastolic_bp=92)
+
+
+def test_sqlite_enforces_foreign_keys(client):
+    conn = db.connect()
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO his_audit_log (bed_id, action_type, payload_json) VALUES ('Z-99', 'HIS_WRITEBACK', '{}')")
+    conn.close()
+
+
+def test_api_rejects_misheard_vital_and_logs_it(client):
+    r = client.post("/api/rounds/turn", json={"bed_id": "C-08", "scenario_mode": "CASUALTY", "transcript": "sats 9 on room air"})
+    assert r.status_code == 200
+    j = r.json()
+    assert j["status"] == "rejected" and "SpO2 9" in j["talkback"]
+    assert client.get("/api/audit").json()[0]["action_type"] == "VALIDATION_REJECTED"
+    r = client.post("/api/rounds/turn", json={"bed_id": "C-08", "scenario_mode": "CASUALTY", "transcript": "BP 60 by 92"})
+    assert r.json()["status"] == "rejected"
+
+
+# ------------------------------------------------------------- 3. zero-key boot + demo flows
+
+def test_zero_key_endpoints(client):
+    s = client.get("/api/config/status")
+    assert s.status_code == 200 and s.json()["sarvam_configured"] is False and s.json()["gemini_configured"] is False
+    b = client.get("/api/beds")
+    assert b.status_code == 200 and len(b.json()) == 6
+    stt = client.post("/api/voice/stt", files={"audio": ("t.wav", b"RIFF0000", "audio/wav")})
+    assert stt.status_code == 200 and stt.json()["status"] == "key_not_set"
+    tts = client.post("/api/voice/tts", json={"text": "hello"})
+    assert tts.status_code == 200 and tts.json()["status"] == "key_not_set"
+    assert client.get("/").status_code == 200 and client.get("/dashboard").status_code == 200
+
+
+def test_seeded_scores_match_engine(client):
+    beds = {b["bed_id"]: b for b in client.get("/api/beds").json()}
+    assert beds["C-08"]["latest_news2"] == 4 and beds["C-08"]["risk_level"] == "AMBER"
+    assert beds["C-03"]["latest_news2"] == 1 and beds["P-19"]["latest_news2"] == 0
+    assert beds["P-15"]["status"] == "DISCHARGE_READY"
+
+
+def _run(client, bed_id):
+    s = e.DEMO_SCRIPTS[bed_id]
+    out = [client.post("/api/rounds/turn", json={"bed_id": bed_id, "scenario_mode": s["scenario"], "transcript": t}).json()
+           for t in s["turns"]]
+    return out
+
+
+def test_scenario_1_casualty_c14_red(client):
+    t1, t2, t3 = _run(client, "C-14")
+    assert t1["status"] == "need_more" and "respiratory rate" in t1["talkback"]
+    assert t2["status"] == "awaiting_confirm" and t2["assessment"]["news2"] == 7 and t2["assessment"]["qsofa"] == 2
+    assert "NEWS2 is 7" in t2["talkback"]
+    assert t3["status"] == "confirmed" and t3["escalation_id"]
+    beds = client.get("/api/beds").json()
+    assert beds[0]["bed_id"] == "C-14" and beds[0]["risk_level"] == "RED"
+    esc = client.get("/api/escalations?bed_id=C-14").json()[0]
+    assert esc["severity"] == "RED" and "Serum lactate" in esc["pending_labs"]
+    assert client.get("/api/audit").json()[0]["action_type"] == "HIS_WRITEBACK"
+    assert client.post(f"/api/escalations/{esc['escalation_id']}/ack").status_code == 200
+
+
+def test_scenario_2_postop_p22_red(client):
+    t1, t2, t3 = _run(client, "P-22")
+    a = t2["assessment"]
+    assert a["news2"] == 3 and a["wells_dvt_risk"] == "HIGH" and a["aki_flag"] and a["risk"] == "RED"
+    assert t3["status"] == "confirmed"
+
+
+def test_scenario_3_discharge_p15_pdf(client):
+    assert client.get("/api/beds/P-15/discharge-pdf").status_code == 409
+    t1, t2, t3 = _run(client, "P-15")
+    assert t2["status"] == "awaiting_confirm" and t3["status"] == "confirmed"
+    r = client.get("/api/beds/P-15/discharge-pdf")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf" and r.content[:4] == b"%PDF"
+    assert client.get("/api/audit").json()[0]["action_type"] == "DISCHARGE_PDF_GENERATED"
+    fam = client.get("/api/beds/P-15/family-script?lang=kn-IN").json()
+    assert fam["source"] == "offline_pretranslated" and fam["language"] == "kn-IN" and "Lakshmi Narayanan" in fam["text"]
+    assert client.get("/api/beds/P-15/family-script?lang=mr-IN").json()["source"] == "english_fallback"
+    snap = client.get("/api/db/snapshot").json()
+    assert snap["tables"]["beds"]["count"] == 6 and snap["tables"]["clinical_entries"]["count"] >= 5
+
+
+def test_bed_mismatch_is_rejected(client):
+    r = client.post("/api/rounds/turn", json={"bed_id": "C-14", "scenario_mode": "CASUALTY", "transcript": "Bed P-22 pulse 90"})
+    assert r.json()["status"] == "rejected"

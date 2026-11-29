@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WardGuard DB Dashboard</title>
+<style>
+:root{--bg:#f3f5f8;--panel:#fff;--ink:#0b1320;--muted:#5a6577;--line:#dde2e9;--accent:#0f6fd6;--new:#e3f3e8;--newink:#18753a;--upd:#fff2db;--updink:#a86200;--red:#c62828;--red-soft:#fdeaea;--chip:#f1f3f6;--code:#0f172a;--codeink:#dbe4ee}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0a0f16;--panel:#121923;--ink:#e7edf4;--muted:#93a0b0;--line:#253040;--accent:#4c9bff;--new:#10301b;--newink:#4cc777;--upd:#3a2a0f;--updink:#ffb547;--red:#ff6b6b;--red-soft:#3b1515;--chip:#1a2330;--code:#070b11;--codeink:#cfd9e4}}
+:root[data-theme="dark"]{--bg:#0a0f16;--panel:#121923;--ink:#e7edf4;--muted:#93a0b0;--line:#253040;--accent:#4c9bff;--new:#10301b;--newink:#4cc777;--upd:#3a2a0f;--updink:#ffb547;--red:#ff6b6b;--red-soft:#3b1515;--chip:#1a2330;--code:#070b11;--codeink:#cfd9e4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:18px;margin:0}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--newink);font-weight:700}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--newink);animation:bl 1.4s infinite}
+.live.off{color:var(--red)} .live.off i{background:var(--red);animation:none}
+@keyframes bl{50%{opacity:.25}}
+.note{font-size:12.5px;color:var(--muted)}
+.spacer{flex:1}
+a.btn,button.btn{border:1px solid var(--accent);background:transparent;color:var(--accent);border-radius:8px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer;text-decoration:none}
+.wrap{max-width:1400px;margin:0 auto;padding:14px 16px 40px}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:14px}
+@media (max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.kpi .l{font-size:11.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.kpi .v{font-size:26px;font-weight:800;line-height:1.2}
+.kpi .d{font-size:12px;color:var(--newink);font-weight:700;min-height:18px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px}
+@media (max-width:1100px){.grid{grid-template-columns:minmax(0,1fr)}}
+.tables{display:flex;flex-direction:column;gap:14px;min-width:0}
+.tcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.tcard h2{margin:0;padding:9px 12px;font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line);font-family:ui-monospace,Menlo,monospace}
+.tcard h2 .n{font-family:system-ui;font-size:12px;background:var(--chip);border-radius:999px;padding:1px 8px;color:var(--muted)}
+.tcard h2 .why{font-family:system-ui;font-weight:500;color:var(--muted);font-size:12.5px;margin-left:auto}
+.scroll{overflow:auto;max-height:300px}
+table{border-collapse:collapse;width:100%;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+th,td{padding:5px 9px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap;max-width:340px;overflow:hidden;text-overflow:ellipsis}
+th{position:sticky;top:0;background:var(--panel);color:var(--muted);font-weight:600;font-size:11px;z-index:1}
+th.pk{color:var(--accent)}
+tr.new td{animation:nw 3.5s}
+@keyframes nw{0%{background:var(--new)}100%{background:transparent}}
+td.upd{animation:up 3.5s;font-weight:700}
+@keyframes up{0%{background:var(--upd);color:var(--updink)}100%{background:transparent}}
+td.null{color:var(--muted);opacity:.6}
+.empty td{color:var(--muted);font-style:italic;font-family:system-ui}
+.v-RED{color:var(--red);font-weight:700}.v-AMBER{color:var(--updink);font-weight:700}.v-GREEN{color:var(--newink);font-weight:700}.v-VALIDATION_REJECTED{color:var(--red);font-weight:700}
+.side{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.card h3{margin:0 0 8px;font-size:12.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.feed{display:flex;flex-direction:column;gap:6px;max-height:520px;overflow-y:auto}
+.ev{border-left:3px solid var(--accent);padding:4px 8px;font-size:12.5px;background:var(--chip);border-radius:0 6px 6px 0;overflow-wrap:anywhere}
+.ev.INSERT{border-color:var(--newink)} .ev.UPDATE{border-color:var(--updink)} .ev.DELETE,.ev.REJECT{border-color:var(--red);background:var(--red-soft)}
+.ev code{font-size:11.5px}
+.ev .t{color:var(--muted);font-size:11px}
+pre{background:var(--code);color:var(--codeink);border-radius:8px;padding:10px;font:11.5px/1.5 ui-monospace,Menlo,monospace;overflow-x:auto;margin:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>▦ wardguard.db · live tables</h1>
+  <span class="live" id="live"><i></i>LIVE · polling every 1.5 s</span>
+  <span class="note" id="ver">version —</span>
+  <div class="spacer"></div>
+  <a class="btn" href="/">← Back to ward</a>
+</header>
+<div class="wrap">
+  <div class="kpis" id="kpis"></div>
+  <div class="grid">
+    <div class="tables" id="tables"></div>
+    <div class="side">
+      <div class="card"><h3>Change feed</h3><div class="feed" id="feed"><div class="note">Waiting for writes… Run a round on the ward page.</div></div></div>
+      <div class="card"><h3>How this page stays live</h3>
+        <pre>every 1.5 s:
+  GET /api/db/snapshot?since=&lt;version&gt;
+  → {"changed": false} if nothing new
+  → {version, tables:{beds, clinical_entries,
+                      escalations, his_audit_log}}
+diff rows by primary key:
+  green flash  = INSERT
+  amber flash  = UPDATE (changed cell)
+  red feed row = DELETE / rejection</pre>
+        <p class="note" style="margin:8px 0 0">The server increments the version inside every write transaction, so an idle dashboard costs one tiny request. Read-only: this page cannot change the database.</p>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const WHY={beds:'master · risk & status updated on confirm',clinical_entries:'append-only bedside rounds',escalations:'ISBAR queue for seniors',his_audit_log:'every write-back, PDF and rejection'};
+const SHOW={clinical_entries:['entry_id','bed_id','scenario_mode','respiration_rate','spo2_percent','on_supplemental_o2','systolic_bp','diastolic_bp','pulse_rate','temperature_c','consciousness_acvpu','gcs_score','urine_output_6h_ml','drain_output_ml','ng_output_ml','dvt_signs','skin_status','abdomen_flags','news2_score','qsofa_score','wells_dvt_risk','aki_flag','confirmed_by_voice','final_diagnosis','discharge_medications','raw_transcript','created_at']};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let version=null,prev=null,first=true,prevCounts={};
+const now=()=>new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+function feed(kind,table,text){
+  const f=document.getElementById('feed');if(f.querySelector('.note'))f.innerHTML='';
+  const d=document.createElement('div');d.className='ev '+kind;
+  d.innerHTML=`<span class="t">${now()} · v${version}</span><br><b>${kind==='REJECT'?'INSERT':kind}</b> <code>${table}</code><br><code>${esc(text)}</code>`;
+  f.prepend(d);while(f.children.length>60)f.lastChild.remove();
+}
+function diff(tables){
+  const marks={};
+  for(const [t,info] of Object.entries(tables)){
+    const pk=info.pk,old=prev&&prev[t]?Object.fromEntries(prev[t].rows.map(r=>[r[pk],r])):null;
+    const cur=Object.fromEntries(info.rows.map(r=>[r[pk],r]));
+    if(!old)continue;
+    for(const [id,r] of Object.entries(cur)){
+      if(!old[id]){marks[t+':'+id]=true;const rej=r.action_type==='VALIDATION_REJECTED';
+        const summary=Object.entries(r).filter(([k,v])=>v!==null&&!['created_at','payload_json','isbar_payload','raw_transcript','teaching_pearl'].includes(k)).slice(0,6).map(([k,v])=>`${k}=${v}`).join(', ');
+        feed(rej?'REJECT':'INSERT',t,summary)}
+      else{const ch=Object.keys(r).filter(k=>JSON.stringify(r[k])!==JSON.stringify(old[id][k]));
+        if(ch.length){ch.forEach(k=>marks[t+':'+id+':'+k]=true);feed('UPDATE',t,`SET ${ch.map(k=>`${k}=${r[k]}`).join(', ')} WHERE ${pk}=${id}`)}}
+    }
+    if(info.count<(prev[t].count||0))feed('DELETE',t,`${prev[t].count-info.count} rows removed (demo reset)`);
+  }
+  return marks;
+}
+function render(tables,marks){
+  const t=tables,open=t.escalations.rows.filter(e=>!e.acknowledged).length,red=t.beds.rows.filter(b=>b.risk_level==='RED').length,rej=t.his_audit_log.rows.filter(r=>r.action_type==='VALIDATION_REJECTED').length;
+  const k=[['beds',t.beds.count],['clinical_entries',t.clinical_entries.count],['escalations',t.escalations.count],['open escalations',open],['his_audit_log',t.his_audit_log.count],['RED beds',red]];
+  document.getElementById('kpis').innerHTML=k.map(([l,v])=>{const d=prevCounts[l]!==undefined&&v>prevCounts[l]?`+${v-prevCounts[l]}`:'';prevCounts[l]=v;return `<div class="kpi"><div class="l">${l}</div><div class="v ${l==='RED beds'&&v?'v-RED':''}">${v}</div><div class="d">${d}</div></div>`}).join('')+'';
+  document.getElementById('tables').innerHTML=Object.entries(t).map(([name,info])=>{
+    const cols=SHOW[name]||info.columns;
+    const body=info.rows.length?info.rows.map(r=>{const id=r[info.pk];return `<tr class="${marks[name+':'+id]?'new':''}">${cols.map(c=>{const v=r[c];return `<td class="${marks[name+':'+id+':'+c]?'upd':''} ${v===null?'null':''} ${['risk_level','severity','action_type'].includes(c)?'v-'+v:''}" title="${esc(v??'NULL')}">${esc(v??'NULL')}</td>`}).join('')}</tr>`}).join(''):`<tr class="empty"><td colspan="${cols.length}">empty: rows appear when a round is confirmed</td></tr>`;
+    return `<div class="tcard"><h2>${name}<span class="n">${info.count} rows</span><span class="n">PK ${info.pk}</span><span class="why">${WHY[name]}</span></h2><div class="scroll"><table><thead><tr>${cols.map(c=>`<th class="${c===info.pk?'pk':''}">${c}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div></div>`}).join('');
+}
+async function tick(){
+  try{
+    const r=await fetch('/api/db/snapshot'+(version!==null?'?since='+version:''));const j=await r.json();
+    document.getElementById('live').className='live';
+    if(!j.changed)return;
+    version=j.version;document.getElementById('ver').textContent='version '+version;
+    const marks=diff(j.tables);render(j.tables,marks);prev=j.tables;
+  }catch(e){document.getElementById('live').className='live off'}
+}
+tick();setInterval(tick,1500);
+</script>
+</body>
+</html>

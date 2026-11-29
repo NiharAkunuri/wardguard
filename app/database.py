@@ -1,0 +1,353 @@
+"""SQLite layer. Layer 2 of WardGuard's data sanctity: CHECK and FK constraints.
+
+Even if a bad value got past Pydantic, SQLite would refuse to store it.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+from contextlib import contextmanager
+from typing import Dict, Iterator, List, Optional
+
+from . import clinical_engine as engine
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS beds (
+    bed_id TEXT PRIMARY KEY,
+    ward_type TEXT NOT NULL CHECK(ward_type IN ('CASUALTY', 'POST_OP')),
+    patient_name TEXT NOT NULL,
+    age INTEGER NOT NULL CHECK(age BETWEEN 0 AND 120),
+    sex TEXT NOT NULL CHECK(sex IN ('M', 'F', 'O')),
+    admission_date TEXT NOT NULL,
+    admitting_diagnosis TEXT NOT NULL,
+    allergies TEXT NOT NULL DEFAULT 'None',
+    risk_level TEXT NOT NULL DEFAULT 'GREEN' CHECK(risk_level IN ('GREEN', 'AMBER', 'RED')),
+    latest_news2 INTEGER CHECK(latest_news2 IS NULL OR latest_news2 BETWEEN 0 AND 20),
+    status TEXT NOT NULL DEFAULT 'ADMITTED' CHECK(status IN ('ADMITTED', 'DISCHARGE_READY', 'DISCHARGED'))
+);
+
+CREATE TABLE IF NOT EXISTS clinical_entries (
+    entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bed_id TEXT NOT NULL REFERENCES beds(bed_id) ON DELETE CASCADE,
+    scenario_mode TEXT NOT NULL CHECK(scenario_mode IN ('CASUALTY', 'POST_OP', 'DISCHARGE')),
+    raw_transcript TEXT NOT NULL,
+    respiration_rate INTEGER CHECK(respiration_rate IS NULL OR respiration_rate BETWEEN 4 AND 60),
+    spo2_percent INTEGER CHECK(spo2_percent IS NULL OR spo2_percent BETWEEN 50 AND 100),
+    on_supplemental_o2 INTEGER NOT NULL DEFAULT 0 CHECK(on_supplemental_o2 IN (0, 1)),
+    systolic_bp INTEGER CHECK(systolic_bp IS NULL OR systolic_bp BETWEEN 40 AND 260),
+    diastolic_bp INTEGER CHECK(diastolic_bp IS NULL OR diastolic_bp BETWEEN 20 AND 180),
+    pulse_rate INTEGER CHECK(pulse_rate IS NULL OR pulse_rate BETWEEN 25 AND 240),
+    temperature_c REAL CHECK(temperature_c IS NULL OR temperature_c BETWEEN 30.0 AND 44.0),
+    consciousness_acvpu TEXT CHECK(consciousness_acvpu IS NULL OR consciousness_acvpu IN ('A', 'C', 'V', 'P', 'U')),
+    gcs_score INTEGER CHECK(gcs_score IS NULL OR gcs_score BETWEEN 3 AND 15),
+    urine_output_6h_ml INTEGER CHECK(urine_output_6h_ml IS NULL OR urine_output_6h_ml BETWEEN 0 AND 5000),
+    skin_status TEXT CHECK(skin_status IS NULL OR skin_status IN ('WARM_DRY', 'COLD_CLAMMY', 'FEBRILE', 'PALE')),
+    hydration_status TEXT CHECK(hydration_status IS NULL OR hydration_status IN ('EUVOLEMIC', 'DEHYDRATED', 'OVERHYDRATED')),
+    abdomen_flags TEXT NOT NULL DEFAULT '[]',
+    drain_output_ml INTEGER CHECK(drain_output_ml IS NULL OR drain_output_ml BETWEEN 0 AND 5000),
+    ng_output_ml INTEGER CHECK(ng_output_ml IS NULL OR ng_output_ml BETWEEN 0 AND 5000),
+    dvt_signs INTEGER NOT NULL DEFAULT 0 CHECK(dvt_signs IN (0, 1)),
+    final_diagnosis TEXT,
+    procedures_performed TEXT,
+    hospital_course TEXT,
+    discharge_medications TEXT,
+    news2_score INTEGER CHECK(news2_score IS NULL OR news2_score BETWEEN 0 AND 20),
+    qsofa_score INTEGER CHECK(qsofa_score IS NULL OR qsofa_score BETWEEN 0 AND 3),
+    wells_dvt_risk TEXT CHECK(wells_dvt_risk IS NULL OR wells_dvt_risk IN ('LOW', 'MODERATE', 'HIGH')),
+    aki_flag INTEGER NOT NULL DEFAULT 0 CHECK(aki_flag IN (0, 1)),
+    teaching_pearl TEXT,
+    confirmed_by_voice INTEGER NOT NULL DEFAULT 0 CHECK(confirmed_by_voice IN (0, 1)),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CHECK(systolic_bp IS NULL OR diastolic_bp IS NULL OR systolic_bp > diastolic_bp)
+);
+
+CREATE TABLE IF NOT EXISTS escalations (
+    escalation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bed_id TEXT NOT NULL REFERENCES beds(bed_id) ON DELETE CASCADE,
+    entry_id INTEGER NOT NULL REFERENCES clinical_entries(entry_id) ON DELETE CASCADE,
+    severity TEXT NOT NULL CHECK(severity IN ('AMBER', 'RED')),
+    trigger_reason TEXT NOT NULL,
+    isbar_payload TEXT NOT NULL,
+    pending_labs TEXT NOT NULL DEFAULT '[]',
+    acknowledged INTEGER NOT NULL DEFAULT 0 CHECK(acknowledged IN (0, 1)),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS his_audit_log (
+    log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bed_id TEXT NOT NULL REFERENCES beds(bed_id) ON DELETE CASCADE,
+    action_type TEXT NOT NULL CHECK(action_type IN ('HIS_WRITEBACK', 'DISCHARGE_PDF_GENERATED', 'VALIDATION_REJECTED')),
+    target_system TEXT NOT NULL DEFAULT 'HOSPITAL_HIS_EMR',
+    payload_json TEXT NOT NULL,
+    voice_confirmed INTEGER NOT NULL DEFAULT 0 CHECK(voice_confirmed IN (0, 1)),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+TABLES = {
+    "beds": "bed_id",
+    "clinical_entries": "entry_id",
+    "escalations": "escalation_id",
+    "his_audit_log": "log_id",
+}
+
+ENTRY_COLUMNS = [
+    "respiration_rate", "spo2_percent", "on_supplemental_o2", "systolic_bp", "diastolic_bp",
+    "pulse_rate", "temperature_c", "consciousness_acvpu", "gcs_score", "urine_output_6h_ml",
+    "skin_status", "hydration_status", "abdomen_flags", "drain_output_ml", "ng_output_ml",
+    "dvt_signs", "final_diagnosis", "procedures_performed", "hospital_course", "discharge_medications",
+]
+
+SEED_BEDS = [
+    ("C-14", "CASUALTY", "Ramesh Kumar", 58, "M", "High fever & abdominal pain", "Penicillin", "AMBER", None, "ADMITTED"),
+    ("C-08", "CASUALTY", "Suresh Gowda", 67, "M", "Community-acquired pneumonia", "None", "AMBER", 4, "ADMITTED"),
+    ("C-03", "CASUALTY", "Anita Sharma", 34, "F", "Dengue fever monitoring", "None", "GREEN", 1, "ADMITTED"),
+    ("P-22", "POST_OP", "Kavita Devi", 62, "F", "Day 2 post-laparotomy", "Sulfa", "AMBER", None, "ADMITTED"),
+    ("P-19", "POST_OP", "Mohammed Irfan", 49, "M", "Day 1 post-appendectomy", "None", "GREEN", 0, "ADMITTED"),
+    ("P-15", "POST_OP", "Lakshmi Narayanan", 71, "F", "Day 3 post hip replacement", "None", "GREEN", 0, "DISCHARGE_READY"),
+]
+SEED_ADMIT_DAYS_AGO = {"C-14": 0, "C-08": 1, "C-03": 2, "P-22": 3, "P-19": 2, "P-15": 4}
+
+# Baseline admission observations for the pre-scored beds. Their NEWS2 is
+# computed by the engine at seed time and must equal the seeded latest_news2.
+SEED_BASELINES = {
+    "C-08": dict(respiration_rate=20, spo2_percent=91, on_supplemental_o2=False, systolic_bp=120, diastolic_bp=76,
+                 pulse_rate=95, temperature_c=37.5, consciousness_acvpu="A"),
+    "C-03": dict(respiration_rate=16, spo2_percent=98, on_supplemental_o2=False, systolic_bp=112, diastolic_bp=72,
+                 pulse_rate=92, temperature_c=37.6, consciousness_acvpu="A"),
+    "P-19": dict(respiration_rate=14, spo2_percent=98, on_supplemental_o2=False, systolic_bp=124, diastolic_bp=80,
+                 pulse_rate=78, temperature_c=36.9, consciousness_acvpu="A", urine_output_6h_ml=420),
+    "P-15": dict(respiration_rate=16, spo2_percent=97, on_supplemental_o2=False, systolic_bp=134, diastolic_bp=82,
+                 pulse_rate=84, temperature_c=37.0, consciousness_acvpu="A", urine_output_6h_ml=380),
+}
+
+_version_lock = threading.Lock()
+_version = 1
+
+
+def bump_version() -> int:
+    global _version
+    with _version_lock:
+        _version += 1
+        return _version
+
+
+def get_version() -> int:
+    return _version
+
+
+def db_path() -> str:
+    return os.environ.get("DATABASE_PATH") or os.path.join(os.path.dirname(__file__), "..", "data", "wardguard.db")
+
+
+def connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path(), timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    return conn
+
+
+@contextmanager
+def get_conn() -> Iterator[sqlite3.Connection]:
+    conn = connect()
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+@contextmanager
+def transaction() -> Iterator[sqlite3.Connection]:
+    """All-or-nothing write. Any exception rolls back every statement."""
+    conn = connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(db_path())), exist_ok=True)
+    with get_conn() as conn:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.executescript(SCHEMA)
+        if conn.execute("SELECT COUNT(*) FROM beds").fetchone()[0] == 0:
+            _seed(conn)
+        conn.commit()
+    bump_version()
+
+
+def _seed(conn: sqlite3.Connection) -> None:
+    for row in SEED_BEDS:
+        bed_id = row[0]
+        conn.execute(
+            """INSERT INTO beds (bed_id, ward_type, patient_name, age, sex, admission_date,
+               admitting_diagnosis, allergies, risk_level, latest_news2, status)
+               VALUES (?, ?, ?, ?, ?, date('now', ?), ?, ?, ?, ?, ?)""",
+            (*row[:5], f"-{SEED_ADMIT_DAYS_AGO[bed_id]} days", *row[5:]),
+        )
+    for bed_id, obs in SEED_BASELINES.items():
+        bed = dict(conn.execute("SELECT * FROM beds WHERE bed_id=?", (bed_id,)).fetchone())
+        scenario = "CASUALTY" if bed["ward_type"] == "CASUALTY" else "POST_OP"
+        a = engine.assess(obs, scenario, bed)
+        assert a.news2 == bed["latest_news2"] and a.risk == bed["risk_level"], (bed_id, a.news2, a.risk)
+        insert_entry(conn, bed_id, scenario, "Seeded admission baseline observations", obs, a, voice=False)
+
+
+def reset_demo() -> None:
+    with transaction() as conn:
+        for t in ("his_audit_log", "escalations", "clinical_entries", "beds"):
+            conn.execute(f"DELETE FROM {t}")
+        conn.execute("DELETE FROM sqlite_sequence")
+        _seed(conn)
+    bump_version()
+
+
+# ---------------------------------------------------------------- writes
+
+def insert_entry(conn, bed_id: str, scenario: str, transcript: str, f: Dict, a, voice: bool) -> int:
+    vals = []
+    for c in ENTRY_COLUMNS:
+        v = f.get(c)
+        if c == "abdomen_flags":
+            v = json.dumps(v or [])
+        elif c in ("on_supplemental_o2", "dvt_signs"):
+            v = int(bool(v))
+        vals.append(v)
+    cur = conn.execute(
+        f"""INSERT INTO clinical_entries (bed_id, scenario_mode, raw_transcript, {", ".join(ENTRY_COLUMNS)},
+            news2_score, qsofa_score, wells_dvt_risk, aki_flag, teaching_pearl, confirmed_by_voice)
+            VALUES ({", ".join(["?"] * (len(ENTRY_COLUMNS) + 9))})""",
+        (bed_id, scenario, transcript, *vals, a.news2, a.qsofa, a.wells_dvt_risk, int(a.aki_flag),
+         a.teaching_pearl, int(voice)),
+    )
+    return cur.lastrowid
+
+
+def insert_audit(conn, bed_id: str, action: str, payload: Dict, voice: bool = False) -> int:
+    cur = conn.execute(
+        "INSERT INTO his_audit_log (bed_id, action_type, payload_json, voice_confirmed) VALUES (?, ?, ?, ?)",
+        (bed_id, action, json.dumps(payload, ensure_ascii=False, default=str), int(voice)),
+    )
+    return cur.lastrowid
+
+
+def log_rejection(bed_id: str, payload: Dict) -> int:
+    with transaction() as conn:
+        log_id = insert_audit(conn, bed_id, "VALIDATION_REJECTED", payload, voice=False)
+    bump_version()
+    return log_id
+
+
+def confirm_round(bed: Dict, scenario: str, transcript: str, f: Dict, a, voice: bool) -> Dict:
+    """Turn 3: one atomic transaction across all four tables."""
+    bed_id = bed["bed_id"]
+    escalation_id = None
+    with transaction() as conn:
+        entry_id = insert_entry(conn, bed_id, scenario, transcript, f, a, voice)
+        if scenario != "DISCHARGE" and a.risk in ("AMBER", "RED"):
+            isbar = engine.build_isbar(bed, f, a)
+            cur = conn.execute(
+                """INSERT INTO escalations (bed_id, entry_id, severity, trigger_reason, isbar_payload, pending_labs)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (bed_id, entry_id, a.risk, "; ".join(a.reasons), json.dumps(isbar, ensure_ascii=False),
+                 json.dumps(a.pending_labs)),
+            )
+            escalation_id = cur.lastrowid
+        if scenario == "DISCHARGE":
+            conn.execute("UPDATE beds SET risk_level=?, latest_news2=?, status='DISCHARGED' WHERE bed_id=?",
+                         (a.risk, a.news2, bed_id))
+        else:
+            conn.execute("UPDATE beds SET risk_level=?, latest_news2=? WHERE bed_id=?", (a.risk, a.news2, bed_id))
+        log_id = insert_audit(conn, bed_id, "HIS_WRITEBACK", {
+            "entry_id": entry_id, "escalation_id": escalation_id, "scenario": scenario,
+            "news2": a.news2, "qsofa": a.qsofa, "wells": a.wells_dvt_risk, "aki": a.aki_flag,
+            "risk": a.risk, "reasons": a.reasons,
+        }, voice)
+    bump_version()
+    return {"entry_id": entry_id, "escalation_id": escalation_id, "log_id": log_id}
+
+
+def acknowledge(escalation_id: int) -> bool:
+    with transaction() as conn:
+        cur = conn.execute("UPDATE escalations SET acknowledged=1 WHERE escalation_id=? AND acknowledged=0", (escalation_id,))
+        changed = cur.rowcount > 0
+    if changed:
+        bump_version()
+    return changed
+
+
+# ---------------------------------------------------------------- reads
+
+def _rows(sql: str, args=()) -> List[Dict]:
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(sql, args).fetchall()]
+
+
+def list_beds() -> List[Dict]:
+    return _rows("""
+        SELECT b.*, EXISTS(SELECT 1 FROM clinical_entries e WHERE e.bed_id=b.bed_id AND e.scenario_mode='DISCHARGE') AS has_discharge_entry,
+               (SELECT COUNT(*) FROM escalations x WHERE x.bed_id=b.bed_id AND x.acknowledged=0) AS open_escalations
+        FROM beds b
+        ORDER BY CASE risk_level WHEN 'RED' THEN 0 WHEN 'AMBER' THEN 1 ELSE 2 END,
+                 COALESCE(latest_news2, -1) DESC, bed_id""")
+
+
+def get_bed(bed_id: str) -> Optional[Dict]:
+    r = _rows("SELECT * FROM beds WHERE bed_id=?", (bed_id,))
+    return r[0] if r else None
+
+
+def latest_entry(bed_id: str, scenario: Optional[str] = None) -> Optional[Dict]:
+    sql = "SELECT * FROM clinical_entries WHERE bed_id=?"
+    args = [bed_id]
+    if scenario:
+        sql += " AND scenario_mode=?"
+        args.append(scenario)
+    r = _rows(sql + " ORDER BY entry_id DESC LIMIT 1", args)
+    return r[0] if r else None
+
+
+def first_entry(bed_id: str) -> Optional[Dict]:
+    r = _rows("SELECT * FROM clinical_entries WHERE bed_id=? AND scenario_mode!='DISCHARGE' ORDER BY entry_id LIMIT 1", (bed_id,))
+    return r[0] if r else None
+
+
+def list_escalations(bed_id: Optional[str] = None) -> List[Dict]:
+    sql = "SELECT * FROM escalations"
+    args = ()
+    if bed_id:
+        sql += " WHERE bed_id=?"
+        args = (bed_id,)
+    rows = _rows(sql + " ORDER BY escalation_id DESC", args)
+    for r in rows:
+        r["isbar_payload"] = json.loads(r["isbar_payload"])
+        r["pending_labs"] = json.loads(r["pending_labs"])
+    return rows
+
+
+def list_audit(limit: int = 50) -> List[Dict]:
+    return _rows("SELECT * FROM his_audit_log ORDER BY log_id DESC LIMIT ?", (limit,))
+
+
+def audit_for(bed_id: str, action: str) -> Optional[Dict]:
+    r = _rows("SELECT * FROM his_audit_log WHERE bed_id=? AND action_type=? ORDER BY log_id DESC LIMIT 1", (bed_id, action))
+    return r[0] if r else None
+
+
+def snapshot(limit: int = 200) -> Dict:
+    out = {}
+    with get_conn() as conn:
+        for t, pk in TABLES.items():
+            cols = [r[1] for r in conn.execute(f"PRAGMA table_info({t})")]
+            rows = [dict(r) for r in conn.execute(f"SELECT * FROM {t} ORDER BY {pk} DESC LIMIT ?", (limit,))]
+            count = conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+            out[t] = {"pk": pk, "columns": cols, "count": count, "rows": rows}
+    return out
