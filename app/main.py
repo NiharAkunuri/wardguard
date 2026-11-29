@@ -141,7 +141,7 @@ def _public_draft(bed_id: str) -> Optional[Dict]:
     return {k: d[k] for k in ("scenario", "fields", "transcripts", "status")}
 
 
-def _rejection_talkback(err: ValidationError, merged: Dict) -> (str, List[Dict]):
+def _rejection_talkback(err: ValidationError, merged: Dict, evidence: Optional[Dict] = None) -> (str, List[Dict]):
     errors = []
     for e in err.errors():
         loc = e["loc"][0] if e["loc"] else None
@@ -154,6 +154,10 @@ def _rejection_talkback(err: ValidationError, merged: Dict) -> (str, List[Dict])
         else:
             errors.append({"field": str(loc), "value": merged.get(loc) if loc else None, "rule": e["msg"]})
     first = errors[0]
+    spoken_temp = (evidence or {}).get("temperature")
+    if first["field"] == "temperature_c" and spoken_temp:
+        first["value"] = spoken_temp
+        return _temperature_talkback(spoken_temp), errors
     if first["field"] == "blood_pressure":
         s, d = first["value"].split("/")
         msg = (f"I heard blood pressure {s} by {d}. Systolic must be higher than diastolic, so this is not possible. "
@@ -165,6 +169,20 @@ def _rejection_talkback(err: ValidationError, merged: Dict) -> (str, List[Dict])
     else:
         msg = "One of the values was not valid. Please repeat that turn."
     return msg, errors
+
+
+def _temperature_talkback(spoken: str) -> str:
+    """Guardrail messages for an impossible temperature, in the words the doctor used."""
+    value_text, unit = spoken.split()
+    value = float(value_text)
+    if unit == "F" and "." not in value_text and 950 <= value <= 1112:
+        return (f"I heard temperature {value_text}. Did you mean {value / 10:g} Fahrenheit? "
+                "Nothing was recorded. Please repeat the temperature.")
+    if unit == "F" and 30 <= value <= 44:
+        return (f"I heard {value_text} Fahrenheit, which is not possible. If you meant Celsius, say {value_text} C. "
+                "Please repeat the temperature.")
+    return (f"I heard temperature {value_text} {'Fahrenheit' if unit == 'F' else 'Celsius'}, which is not physiologically possible. "
+            "The possible range is 86 to 111 Fahrenheit. Please repeat the temperature.")
 
 
 def _turn_response(status: str, bed_id: str, talkback: str, **extra) -> Dict:
@@ -211,7 +229,7 @@ def round_turn(req: TurnRequest):
         try:
             valid = ClinicalFields.model_validate(merged).model_dump()
         except ValidationError as err:
-            msg, errors = _rejection_talkback(err, merged)
+            msg, errors = _rejection_talkback(err, merged, parsed.evidence)
             log_id = db.log_rejection(req.bed_id, {"scenario": req.scenario_mode, "transcript": text, "errors": errors,
                                                    "parsed": parsed.fields})
             return _turn_response("rejected", req.bed_id, msg, errors=errors, parsed=parsed.fields, log_id=log_id,

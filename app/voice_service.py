@@ -254,6 +254,8 @@ import re  # noqa: E402
 _SPEAKABLE = [
     (r"\b([CP])-(\d{1,3})\b", r"\1 \2"),
     (r"≥\s*", "at least "),
+    (r"(\d) F\b", r"\1 Fahrenheit"),
+    (r"(\d) C\b", r"\1 Celsius"),
     (r"(\d)\s*–\s*(\d)", r"\1 to \2"),
 ]
 
@@ -298,6 +300,8 @@ _TERMS = [
     (r"\bAMBER\b", "AMBER", "యాంబర్", "एम्बर"),
     (r"\bGREEN\b", "GREEN", "గ్రీన్", "ग्रीन"),
     (r"\bml\b", "ml", "ఎం ఎల్", "एम एल"),
+    (r"\bFahrenheit\b", "Fahrenheit", "ఫారెన్‌హీట్", "फ़ारेनहाइट"),
+    (r"\bCelsius\b", "Celsius", "సెల్సియస్", "सेल्सियस"),
 ]
 _BP_VALUE = r"\b(\d{2,3}) (?:by|over|/) (\d{2,3})\b"
 _BY = {"te-IN": "బై", "hi-IN": "बाय"}

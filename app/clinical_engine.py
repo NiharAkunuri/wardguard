@@ -81,6 +81,18 @@ _NUM = r"(\d{1,3}(?:\.\d+)?)"
 _NUM4 = r"(\d{1,4})"
 
 
+# Indian wards chart temperature in Fahrenheit. A unit spoken after the number wins;
+# otherwise <= 45 is read as Celsius and anything higher as Fahrenheit. The value is
+# stored in Celsius (NEWS2 is defined in Celsius) with 2 decimals, so a spoken 101.4 F
+# is read back as exactly 101.4 F.
+_TEMP = (r"\b(?:temp(?:erature)?|fever(?:\s*of)?|bukh[aā]a?r|jvaram|jwaram)\b" + _FILL
+         + r"(\d{1,4}(?:\.\d+)?)\s*(?:degrees?\s*)?(fahrenheit|farenheit|f|celsius|centigrade|c)?\b")
+
+
+def to_fahrenheit(c: float) -> float:
+    return round(c * 9 / 5 + 32, 1)
+
+
 def _negated(text: str, start: int) -> bool:
     before = text[max(0, start - 22):start]
     return bool(re.search(r"\b(?:no|not|nil|without|denies|absent|koi)\s+(?:\w+\s+){0,2}$", before))
@@ -96,7 +108,6 @@ _NUMERIC_PATTERNS = [
     ("drain_output_ml", r"\bdrains?(?:\s*output)?\b" + _FILL + _NUM4),
     ("urine_output_6h_ml", r"\b(?:urine(?:\s*output)?|u\.?o\.?p?|urine\s*was)\b" + _FILL + _NUM4),
     ("gcs_score", r"\bgcs\b" + _FILL + r"(\d{1,2})"),
-    ("temperature_c", r"\b(?:temp(?:erature)?|fever(?:\s*of)?|bukhar)\b" + _FILL + _NUM),
     ("respiration_rate", r"\b(?:resp(?:iratory|iration)?(?:\s*rate)?|rr|breathing\s*rate|respirations?)\b" + _FILL + _NUM),
     ("pulse_rate", r"\b(?:pulse(?:\s*rate)?|heart\s*rate|hr|pr|heartbeat|nabz)\b" + _FILL + _NUM),
 ]
@@ -148,7 +159,7 @@ class ParseResult:
 
 def normalise(text: str) -> str:
     t = text.lower().replace("’", "'")
-    t = t.replace("%", " percent ")
+    t = t.replace("%", " percent ").replace("°", " degrees ")
     t = words_to_digits(t)
     t = re.sub(r"(\d)\s*(?:ml|mls|milliliters?|millilitres?)\b", r"\1 ml", t)
     return re.sub(r"\s+", " ", t).strip()
@@ -162,6 +173,19 @@ def is_confirm(text: str) -> bool:
 def is_cancel(text: str) -> bool:
     t = re.sub(r"[^a-z\s]", " ", text.lower())
     return bool(re.fullmatch(r"\s*(?:cancel|start over|clear(?: draft)?|reset round)\s*", t))
+
+
+def _parse_temperature(work: str, res: "ParseResult") -> None:
+    m = re.search(_TEMP, work)
+    if not m:
+        return
+    value = float(m.group(1))
+    unit = m.group(2)
+    unit = ("F" if unit.startswith("f") else "C") if unit else ("C" if value <= 45 else "F")
+    celsius = (value - 32) * 5 / 9 if unit == "F" else value
+    res.fields["temperature_c"] = round(celsius, 2)
+    res.fields["temperature_unit"] = unit
+    res.evidence["temperature"] = f"{m.group(1)} {unit}"
 
 
 def parse_transcript(text: str, scenario: str = "CASUALTY") -> ParseResult:
@@ -193,15 +217,11 @@ def parse_transcript(text: str, scenario: str = "CASUALTY") -> ParseResult:
         m = re.search(pat, work)
         if not m:
             continue
-        raw = float(m.group(1))
-        if name == "temperature_c":
-            if raw > 45:  # spoken in Fahrenheit
-                raw = (raw - 32) * 5 / 9
-            res.fields[name] = round(raw, 1)
-        else:
-            res.fields[name] = int(round(raw))
+        res.fields[name] = int(round(float(m.group(1))))
         res.evidence[name] = m.group(0).strip()
         work = _blank(work, m.span())
+
+    _parse_temperature(work, res)
 
     if "spo2_percent" not in res.fields:
         m = re.search(r"\b(\d{2,3})\s*percent\b", work)
@@ -444,7 +464,8 @@ def fmt_vitals(f: Dict) -> str:
     if f.get("pulse_rate") is not None:
         parts.append(f"pulse {f['pulse_rate']}")
     if f.get("temperature_c") is not None:
-        parts.append(f"temp {f['temperature_c']:g}")
+        c = f["temperature_c"]
+        parts.append(f"temp {round(c, 1):g} C" if f.get("temperature_unit") == "C" else f"temp {to_fahrenheit(c):g} F")
     if f.get("respiration_rate") is not None:
         parts.append(f"RR {f['respiration_rate']}")
     if f.get("spo2_percent") is not None:
@@ -580,19 +601,19 @@ def teaching_pearl(a: Assessment, f: Dict, scenario: str, bed: Dict) -> str:
 
 DEMO_SCRIPTS = {
     "C-14": {"scenario": "CASUALTY", "turns": [
-        "Bed C-14, BP 92 by 60, pulse 118, temp 38.9, pet mein guarding aur rigidity hai, skin thandi aur clammy",
+        "Bed C-14, BP 92 by 60, pulse 118, temp 102, pet mein guarding aur rigidity hai, skin thandi aur clammy",
         "Resp rate 22, sats 96 on room air, patient is alert",
         "Confirm"]},
     "P-22": {"scenario": "POST_OP", "turns": [
         "Bed P-22, left calf swelling and tenderness, urine output 90 ml in 6 hours, drain output 250 ml",
-        "BP 108 by 70, pulse 104, resp rate 20, sats 95 on room air, temp 37.8, alert",
+        "BP 108 by 70, pulse 104, resp rate 20, sats 95 on room air, temp 100, alert",
         "Confirm"]},
     "C-08": {"scenario": "CASUALTY", "turns": [
         "Bed C-08, resp rate 22, sats 94 on 2 litres oxygen, pulse 96",
-        "BP 118 by 74, temp 37.9, patient is alert",
+        "BP 118 by 74, temp 100.2, patient is alert",
         "Confirm"]},
     "P-15": {"scenario": "POST_OP", "turns": [
         "Bed P-15, BP 130 by 80, pulse 82, resp rate 16, sats 97 on room air",
-        "Temp 36.9, patient is alert, urine output 400 ml in 6 hours, no calf swelling, drain output 40 ml",
+        "Temp 98.4, patient is alert, urine output 400 ml in 6 hours, no calf swelling, drain output 40 ml",
         "Confirm"]},
 }

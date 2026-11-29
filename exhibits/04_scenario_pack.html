@@ -52,6 +52,7 @@ code{background:var(--chip);padding:1px 6px;border-radius:5px;font-size:13px}
     <li>Click <b>↺ Reset Demo</b> so every bed starts fresh.</li>
     <li>Click the bed on the Ward Command Board. The ward mode is picked for you.</li>
     <li>Run each turn in one of three ways: press <b>▶ Simulate Turn 1 → 2 → 3</b>, hold the mic and speak the line, or type it and press Enter.</li>
+    <li>Say temperature in <b>Fahrenheit</b> ("temp 102"). Celsius works too if you say "C" or the value is 45 or below.</li>
     <li>Keep <code>/dashboard</code> open in a second tab to watch the database rows change live.</li>
   </ol>
 </div>
@@ -71,14 +72,14 @@ code{background:var(--chip);padding:1px 6px;border-radius:5px;font-size:13px}
   <h3>1 · Bed C-14, Casualty <span class="badge RED">RED</span></h3>
   <p class="meta">Ramesh Kumar, 58M · high fever and abdominal pain · penicillin allergy</p>
   <ol class="turns">
-    <li><span class="say">"Bed C-14, BP 92 by 60, pulse 118, temp 38.9, pet mein guarding aur rigidity hai, skin thandi aur clammy"</span>
+    <li><span class="say">"Bed C-14, BP 92 by 60, pulse 118, temp 102, pet mein guarding aur rigidity hai, skin thandi aur clammy"</span>
         <span class="reply">I still need respiratory rate, SpO2 with oxygen status and consciousness level.</span></li>
     <li><span class="say">"Resp rate 22, sats 96 on room air, patient is alert"</span>
         <span class="reply">Reads every number back. NEWS2 is 7, qSOFA 2. Risk RED. Say confirm to escalate.</span></li>
     <li><span class="say">"Confirm"</span>
         <span class="reply">Logged to HIS. RED escalation sent to the senior resident.</span></li>
   </ol>
-  <div class="result"><b>Look for:</b> C-14 jumps to the top of the board. The ISBAR card lists lactate, blood cultures, amylase, erect chest X-ray and USG abdomen. The teaching tip warns against piperacillin-tazobactam because of the penicillin allergy.</div>
+  <div class="result"><b>Look for:</b> the teaching pearl appears only after Confirm, on screen and silent. C-14 jumps to the top of the board. The ISBAR card lists lactate, blood cultures, amylase, erect chest X-ray and USG abdomen. The teaching tip warns against piperacillin-tazobactam because of the penicillin allergy.</div>
 </div>
 
 <div class="card">
@@ -87,7 +88,7 @@ code{background:var(--chip);padding:1px 6px;border-radius:5px;font-size:13px}
   <ol class="turns">
     <li><span class="say">"Bed C-08, resp rate 22, sats 94 on 2 litres oxygen, pulse 96"</span>
         <span class="reply">I still need blood pressure, consciousness level and temperature.</span></li>
-    <li><span class="say">"BP 118 by 74, temp 37.9, patient is alert"</span>
+    <li><span class="say">"BP 118 by 74, temp 100.2, patient is alert"</span>
         <span class="reply">NEWS2 is 6, qSOFA 1. Risk AMBER. Say confirm to escalate.</span></li>
     <li><span class="say">"Confirm"</span>
         <span class="reply">Logged to HIS. AMBER escalation sent to the senior resident.</span></li>
@@ -101,7 +102,7 @@ code{background:var(--chip);padding:1px 6px;border-radius:5px;font-size:13px}
   <ol class="turns">
     <li><span class="say">"Bed P-22, left calf swelling and tenderness, urine output 90 ml in 6 hours, drain output 250 ml"</span>
         <span class="reply">I still need respiratory rate, SpO2 with oxygen status, blood pressure, pulse, consciousness level and temperature.</span></li>
-    <li><span class="say">"BP 108 by 70, pulse 104, resp rate 20, sats 95 on room air, temp 37.8, alert"</span>
+    <li><span class="say">"BP 108 by 70, pulse 104, resp rate 20, sats 95 on room air, temp 100, alert"</span>
         <span class="reply">NEWS2 is 3, Wells DVT high, AKI flag on. Risk RED.</span></li>
     <li><span class="say">"Confirm"</span>
         <span class="reply">Logged to HIS. RED escalation sent to the senior resident.</span></li>
@@ -115,7 +116,7 @@ code{background:var(--chip);padding:1px 6px;border-radius:5px;font-size:13px}
   <ol class="turns">
     <li><span class="say">"Bed P-15, BP 130 by 80, pulse 82, resp rate 16, sats 97 on room air"</span>
         <span class="reply">I still need consciousness level, temperature and 6-hour urine output.</span></li>
-    <li><span class="say">"Temp 36.9, patient is alert, urine output 400 ml in 6 hours, no calf swelling, drain output 40 ml"</span>
+    <li><span class="say">"Temp 98.4, patient is alert, urine output 400 ml in 6 hours, no calf swelling, drain output 40 ml"</span>
         <span class="reply">NEWS2 is 0. Risk GREEN. Say confirm to log to HIS.</span></li>
     <li><span class="say">"Confirm"</span>
         <span class="reply">Logged to HIS for Bed P-15. No escalation needed.</span></li>
@@ -127,6 +128,7 @@ code{background:var(--chip);padding:1px 6px;border-radius:5px;font-size:13px}
 <div class="wrap"><table>
   <tr><th>Try this</th><th>Where</th><th>What WardGuard does</th></tr>
   <tr><td>Press <b>⚠ Misheard vital</b>, or say <i>"sats 9 on room air"</i></td><td>Any bed</td><td>Rejects it: "I heard SpO2 9, which is not physiologically possible. Please repeat the SpO2." Nothing is saved, and a <code>VALIDATION_REJECTED</code> row appears in the audit log.</td></tr>
+  <tr><td>Say <i>"temp 1014"</i> (the decimal point got lost)</td><td>Any bed</td><td>Rejects it: "I heard temperature 1014. Did you mean 101.4 Fahrenheit? Nothing was recorded." It never guesses the decimal.</td></tr>
   <tr><td>Say <i>"Bed P-22 pulse 90"</i> while C-14 is open</td><td>C-14</td><td>Rejects the wrong bed: "You said Bed P-22, but Bed C-14 is open. Nothing was recorded."</td></tr>
   <tr><td>Say <i>"Confirm"</i> before giving any vitals</td><td>Any bed</td><td>"Nothing to confirm yet. Please finish the round first."</td></tr>
   <tr><td>Say <i>"Cancel"</i> halfway through a round</td><td>Any bed</td><td>Clears the draft. Nothing is written to the database.</td></tr>
@@ -137,7 +139,7 @@ code{background:var(--chip);padding:1px 6px;border-radius:5px;font-size:13px}
 <div class="card" style="margin-top:12px">
   <h3>Bed C-14 in Telugu</h3>
   <ol class="turns">
-    <li><span class="say">"Bed C-14, BP 92 by 60, pulse 118, jvaram 38.9, kadupulo guarding, rigidity undi, charmam challaga, chemataga undi"</span><span class="reply">Same as scenario 1, turn 1.</span></li>
+    <li><span class="say">"Bed C-14, BP 92 by 60, pulse 118, jvaram 102, kadupulo guarding, rigidity undi, charmam challaga, chemataga undi"</span><span class="reply">Same as scenario 1, turn 1.</span></li>
     <li><span class="say">"Swasa rate 22, sats 96 room air lo, patient spruha lo unnaru"</span><span class="reply">NEWS2 7, RED.</span></li>
     <li><span class="say">"Confirm"</span><span class="reply">RED escalation sent.</span></li>
   </ol>
@@ -145,7 +147,7 @@ code{background:var(--chip);padding:1px 6px;border-radius:5px;font-size:13px}
 <div class="card">
   <h3>Bed C-14 in Hindi</h3>
   <ol class="turns">
-    <li><span class="say">"Bed C-14, BP 92 by 60, pulse 118, bukhaar 38.9, pet mein guarding aur rigidity hai, skin thandi aur chipchipi hai"</span><span class="reply">Same as scenario 1, turn 1.</span></li>
+    <li><span class="say">"Bed C-14, BP 92 by 60, pulse 118, bukhaar 102, pet mein guarding aur rigidity hai, skin thandi aur chipchipi hai"</span><span class="reply">Same as scenario 1, turn 1.</span></li>
     <li><span class="say">"Saans ki rate 22, sats 96 room air par, mareez hosh mein hai"</span><span class="reply">NEWS2 7, RED.</span></li>
     <li><span class="say">"Confirm"</span><span class="reply">RED escalation sent.</span></li>
   </ol>

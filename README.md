@@ -76,29 +76,33 @@ The key never reaches the browser. If any Sarvam call fails, the app falls back 
 You can read these aloud with the mic, type them, or play them with **▶ Simulate Turn 1 → 2 → 3**.
 
 ### Scenario 1: Casualty, Bed C-14 (Ramesh Kumar, 58M, penicillin allergy). Ends RED.
-1. *"Bed C-14, BP 92 by 60, pulse 118, temp 38.9, pet mein guarding aur rigidity hai, skin thandi aur clammy"*
+1. *"Bed C-14, BP 92 by 60, pulse 118, temp 102, pet mein guarding aur rigidity hai, skin thandi aur clammy"*
    → WardGuard: *"Bed C-14: I still need respiratory rate, SpO2 with oxygen status and consciousness level."*
 2. *"Resp rate 22, sats 96 on room air, patient is alert"*
-   → *"Confirming Bed C-14: BP 92 by 60, pulse 118, temp 38.9, RR 22, SpO2 96 on room air, alert, cold clammy skin, guarding and rigidity. NEWS2 is 7, qSOFA 2. Risk RED. Say confirm to escalate and log to HIS."*
+   → *"Confirming Bed C-14: BP 92 by 60, pulse 118, temp 102 F, RR 22, SpO2 96 on room air, alert, cold clammy skin, guarding and rigidity. NEWS2 is 7, qSOFA 2. Risk RED. Say confirm to escalate and log to HIS."*
 3. *"Confirm"* → C-14 jumps to the top of the board with a pulsing RED badge. An ISBAR card appears with pending labs (lactate, cultures, amylase, erect CXR), plus a teaching tip that warns against piperacillin-tazobactam because of the penicillin allergy.
 
 ### Scenario 2: Post-Op, Bed P-22 (Kavita Devi, 62F, Day 2 post-laparotomy). Ends RED.
 1. *"Bed P-22, left calf swelling and tenderness, urine output 90 ml in 6 hours, drain output 250 ml"*
-2. *"BP 108 by 70, pulse 104, resp rate 20, sats 95 on room air, temp 37.8, alert"*
+2. *"BP 108 by 70, pulse 104, resp rate 20, sats 95 on room air, temp 100, alert"*
    → NEWS2 is only **3**, but **Wells DVT HIGH + AKI oliguria + high drain** makes 3 post-op red flags, so the bed is **RED**.
 3. *"Confirm"*
 
 ### Scenario 3: General medical, Bed C-08 (Suresh Gowda, 67M, pneumonia). Ends AMBER.
 1. *"Bed C-08, resp rate 22, sats 94 on 2 litres oxygen, pulse 96"*
-2. *"BP 118 by 74, temp 37.9, patient is alert"* → NEWS2 **6** (supplemental oxygen alone adds 2), qSOFA 1, so the bed is **AMBER**: review within 1 hour.
+2. *"BP 118 by 74, temp 100.2, patient is alert"* → NEWS2 **6** (supplemental oxygen alone adds 2), qSOFA 1, so the bed is **AMBER**: review within 1 hour.
 3. *"Confirm"*
 
 ### Scenario 4: Post-Op, Bed P-15 (Lakshmi Narayanan, 71F, Day 3 post hip replacement). Stays GREEN.
 1. *"Bed P-15, BP 130 by 80, pulse 82, resp rate 16, sats 97 on room air"*
-2. *"Temp 36.9, patient is alert, urine output 400 ml in 6 hours, no calf swelling, drain output 40 ml"* → NEWS2 **0**, **GREEN**.
+2. *"Temp 98.4, patient is alert, urine output 400 ml in 6 hours, no calf swelling, drain output 40 ml"* → NEWS2 **0**, **GREEN**.
 3. *"Confirm"* → logged to HIS with **no escalation**.
 
 A printable pack of all scenarios and safety checks is in `exhibits/04_scenario_pack.html`.
+
+**Temperature is in Fahrenheit**, as charted on Indian wards ("temp 102"). Celsius still works if you say "C" or give a value of 45 or below. Values are stored in Celsius, because NEWS2 bands are defined in Celsius, and read back exactly as spoken. An impossible value gets a specific re-check: *"temp 1014"* → "Did you mean 101.4 Fahrenheit?", and *"temp 38.9 F"* → "If you meant Celsius, say 38.9 C".
+
+**Teaching pearls** are produced by deterministic rules in `clinical_engine.teaching_pearl()`. No LLM is involved, and no patient data leaves the server. They appear on screen only after **Confirm** and are never read aloud.
 
 **Safety demo:** press **⚠ Misheard vital** (*"sats 9 on room air"*). It is rejected with a spoken re-check, nothing enters `clinical_entries`, and a `VALIDATION_REJECTED` row appears in the audit log and on the dashboard.
 

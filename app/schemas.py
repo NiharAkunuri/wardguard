@@ -42,6 +42,7 @@ class ClinicalFields(BaseModel):
     diastolic_bp: Optional[int] = Field(None, ge=20, le=180)
     pulse_rate: Optional[int] = Field(None, ge=25, le=240)
     temperature_c: Optional[float] = Field(None, ge=30.0, le=44.0)
+    temperature_unit: Optional[Literal["F", "C"]] = None  # unit the doctor spoke; value is stored in Celsius
     consciousness_acvpu: Optional[Literal["A", "C", "V", "P", "U"]] = None
     gcs_score: Optional[int] = Field(None, ge=3, le=15)
     urine_output_6h_ml: Optional[int] = Field(None, ge=0, le=5000)

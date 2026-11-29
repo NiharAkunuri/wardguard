@@ -309,7 +309,10 @@ function renderScores(){
   const rb=$('risk');
   if(!a&&!e){rb.className='riskbar NONE';rb.innerHTML=r&&r.missing?`<span>Collecting: still need ${r.missing.length} field(s)</span>`:'Awaiting round'}
   else{rb.className='riskbar '+risk;rb.innerHTML=`<span>${risk}${reasons.length?' · '+esc(reasons.join(' · ')):''}</span><span>${src==='draft'?(r.status==='confirmed'?'✓ logged to HIS':'pending confirm'):'last saved round'}</span>`}
-  const p=$('pearl');p.classList.toggle('hidden',!pearl);p.innerHTML='<b>Bedside pearl:</b> '+esc(pearl);
+  // Teaching pearl appears only once the round is confirmed and logged: before that the doctor's attention
+  // belongs on the numeric read-back. It is never spoken aloud (patient and family can hear the talkback).
+  const showPearl=pearl&&(r?r.status==='confirmed':src==='saved'); // a round in progress hides the old pearl too
+  const p=$('pearl');p.classList.toggle('hidden',!showPearl);p.innerHTML='<b>Teaching pearl</b> <span class="hint">(on screen only, not read aloud)</span><br>'+esc(pearl||'');
 }
 function renderIsbar(){
   const x=(S.detail.escalations||[])[0],el=$('isbar');

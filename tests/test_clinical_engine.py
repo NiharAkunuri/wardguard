@@ -137,11 +137,37 @@ def test_sarvam_tts_request_matches_docs():
     assert v.tts_attempts("bulbul:v4-flash", "simran_en_customer")[0] == ("bulbul:v4-flash", "simran_en_customer")
 
 
+def test_temperature_defaults_to_fahrenheit_and_reads_back_exactly():
+    cases = {"temp 101.4": ("F", "temp 101.4 F"), "fever of 102 degrees F": ("F", "temp 102 F"),
+             "Temp 101.4°F": ("F", "temp 101.4 F"), "bukhar 103": ("F", "temp 103 F"),
+             "temperature 38.9": ("C", "temp 38.9 C"), "temp 38.9 C": ("C", "temp 38.9 C"),
+             "temp one hundred and one point four": ("F", "temp 101.4 F")}
+    for spoken, (unit, readback) in cases.items():
+        f = e.parse_transcript(spoken).fields
+        assert f["temperature_unit"] == unit and e.fmt_vitals(f) == readback, spoken
+    # NEWS2 bands are defined in Celsius: 100.4 F = 38.0 C scores 0, 100.5 F scores 1
+    assert e.news2_temp(e.parse_transcript("temp 100.4").fields["temperature_c"]) == 0
+    assert e.news2_temp(e.parse_transcript("temp 100.5").fields["temperature_c"]) == 1
+
+
+@pytest.mark.parametrize("spoken, hint", [
+    ("temp 1014", "Did you mean 101.4 Fahrenheit?"),
+    ("temp 38.9 F", "If you meant Celsius, say 38.9 C."),
+    ("temp 60", "The possible range is 86 to 111 Fahrenheit."),
+])
+def test_impossible_temperature_is_rejected_with_a_specific_recheck(client, spoken, hint):
+    r = client.post("/api/rounds/turn", json={"bed_id": "C-14", "scenario_mode": "CASUALTY", "transcript": spoken}).json()
+    assert r["status"] == "rejected" and hint in r["talkback"]
+    assert client.get("/api/audit").json()[0]["action_type"] == "VALIDATION_REJECTED"
+    assert client.get("/api/rounds/C-14/draft").json()["draft"] is None  # nothing recorded
+
+
 def test_talkback_is_rewritten_for_speech():
     from app import voice_service as v
     t = v.speakable("Logged to HIS. RED escalation for Bed C-14. NEWS2 5–6, SpO2 96, RR 22.")
     assert "C 14" in t and "C-14" not in t and "H I S" in t and "NEWS 2 5 to 6" in t and "S P O 2" in t
     assert "respiratory rate 22" in t
+    assert v.speakable("temp 102 F, temp 38.9 C") == "temperature 102 Fahrenheit, temperature 38.9 Celsius"
     assert v.speakable("his red skin") == "his red skin"  # only the upper-case abbreviations change
 
 
@@ -233,7 +259,7 @@ def test_postop_parser_and_number_words():
     f = e.parse_transcript("BP ninety two by sixty, temp thirty eight point nine, on 4 litres oxygen").fields
     assert (f["systolic_bp"], f["diastolic_bp"], f["temperature_c"], f["on_supplemental_o2"]) == (92, 60, 38.9, True)
     assert "abdomen_flags" not in e.parse_transcript("no guarding, abdomen soft").fields
-    assert e.parse_transcript("temp 101.5").fields["temperature_c"] == 38.6  # Fahrenheit converted
+    assert e.parse_transcript("temp 101.5").fields["temperature_c"] == 38.61  # Fahrenheit converted
 
 
 # ------------------------------------------------------------- 2. data sanctity
