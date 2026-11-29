@@ -10,9 +10,12 @@ Design rules
 """
 from __future__ import annotations
 
+import io
 import json
 import logging
 import os
+import wave
+from array import array
 from typing import Dict, List, Optional, Tuple
 
 import httpx
@@ -85,31 +88,91 @@ def _err(resp: httpx.Response) -> str:
     return f"HTTP {resp.status_code}: {msg}"
 
 
+# Sarvam's real-time STT rejects audio longer than 30 s, so longer turns are cut into pieces.
+STT_MAX_SECONDS = 25
+STT_SEARCH_SECONDS = 5  # look for a pause in the last 5 s before each cut
+
+
+def split_wav(audio: bytes, max_seconds: int = STT_MAX_SECONDS, search_seconds: int = STT_SEARCH_SECONDS) -> List[bytes]:
+    """Split a 16-bit PCM WAV into pieces of at most max_seconds, cutting at the quietest
+    100 ms in the search window so words are not chopped in half. Non-WAV audio and short
+    clips are returned unchanged as a single piece."""
+    try:
+        with wave.open(io.BytesIO(audio)) as w:
+            rate, ch, width = w.getframerate(), w.getnchannels(), w.getsampwidth()
+            frames = w.readframes(w.getnframes())
+    except (wave.Error, EOFError):
+        return [audio]
+    total = len(frames) // (ch * width)
+    limit = rate * max_seconds
+    if total <= limit or width != 2:
+        return [audio]
+    samples = array("h", frames)
+    if ch > 1:
+        samples = samples[::ch]
+        ch = 1
+    win = max(1, rate // 10)
+    cuts, start = [], 0
+    while total - start > limit:
+        lo, hi = start + limit - rate * search_seconds, start + limit
+        best, best_energy = hi, None
+        for i in range(lo, hi - win + 1, win):
+            e = sum(abs(x) for x in samples[i:i + win])
+            if best_energy is None or e < best_energy:
+                best, best_energy = i + win // 2, e
+        cuts.append((start, best))
+        start = best
+    cuts.append((start, total))
+    out = []
+    for a, b in cuts:
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(samples[a:b].tobytes())
+        out.append(buf.getvalue())
+    return out
+
+
 async def speech_to_text(audio: bytes, filename: str, content_type: str, language: str) -> Dict:
     key = api_key()
     if not key:
         return dict(KEY_NOT_SET)
+    pieces = split_wav(audio)
+    texts, result = [], {}
+    async with httpx.AsyncClient(timeout=30) as client:
+        for piece in pieces:
+            result = await _stt_one(client, key, piece, filename, content_type, language)
+            if result["status"] != "ok":
+                return result
+            texts.append(result["transcript"].strip())
+    result["transcript"] = " ".join(t for t in texts if t)
+    result["pieces"] = len(pieces)
+    return result
+
+
+async def _stt_one(client: httpx.AsyncClient, key: str, audio: bytes, filename: str, content_type: str, language: str) -> Dict:
     models = list(dict.fromkeys([stt_model(), "saaras:v3"]))
     last = ""
-    async with httpx.AsyncClient(timeout=30) as client:
-        for model in models:
-            # translate mode returns English whatever was spoken. Doctors code-mix, so let Sarvam
-            # auto-detect ("unknown") unless a specific Indian language is selected in the UI.
-            base = {"model": model, "mode": "translate",
-                    "language_code": language if language in SARVAM_LANGS and language != "en-IN" else "unknown"}
-            # keyterms (saaras:v4 only) boosts clinical vocabulary; retry without it if the API rejects it.
-            extras = [{"keyterms": json.dumps(STT_KEYTERMS)}, {}] if model.startswith("saaras:v4") else [{}]
-            for extra in extras:
-                r = await client.post(f"{BASE}/speech-to-text", headers=_headers(key),
-                                      data={**base, **extra}, files={"file": (filename, audio, content_type)})
-                if r.status_code == 200:
-                    j = r.json()
-                    return {"status": "ok", "transcript": j.get("transcript", ""), "model": model,
-                            "detected_language": j.get("language_code")}
-                last = _err(r)
-                log.warning("Sarvam STT %s %s failed: %s", model, "with keyterms" if extra else "", last)
-                if r.status_code in (401, 403, 429):
-                    return {"status": "error", "message": last}
+    for model in models:
+        # translate mode returns English whatever was spoken. Doctors code-mix, so let Sarvam
+        # auto-detect ("unknown") unless a specific Indian language is selected in the UI.
+        base = {"model": model, "mode": "translate",
+                "language_code": language if language in SARVAM_LANGS and language != "en-IN" else "unknown"}
+        # keyterms (saaras:v4 only) boosts clinical vocabulary; retry without it if the API rejects it.
+        extras = [{"keyterms": json.dumps(STT_KEYTERMS)}, {}] if model.startswith("saaras:v4") else [{}]
+        for extra in extras:
+            r = await client.post(f"{BASE}/speech-to-text", headers=_headers(key),
+                                  data={**base, **extra}, files={"file": (filename, audio, content_type)})
+            if r.status_code == 200:
+                j = r.json()
+                return {"status": "ok", "transcript": j.get("transcript", ""), "model": model,
+                        "detected_language": j.get("language_code")}
+            last = _err(r)
+            log.warning("Sarvam STT %s %s failed: %s", model, "with keyterms" if extra else "", last)
+            if r.status_code in (401, 403, 429):
+                return {"status": "error", "message": last}
     return {"status": "error", "message": last}
 
 

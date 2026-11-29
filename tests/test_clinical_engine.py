@@ -137,6 +137,55 @@ def test_sarvam_tts_request_matches_docs():
     assert v.tts_attempts("bulbul:v4-flash", "simran_en_customer")[0] == ("bulbul:v4-flash", "simran_en_customer")
 
 
+def _wav(seconds_loud_quiet, rate=16000):
+    """Build a 16 kHz mono WAV from [(seconds, amplitude), ...] segments."""
+    import io, math, wave
+    from array import array
+    samples = array("h")
+    for secs, amp in seconds_loud_quiet:
+        samples.extend(int(amp * math.sin(i / 5)) for i in range(int(secs * rate)))
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(samples.tobytes())
+    return buf.getvalue()
+
+
+def _secs(wav_bytes):
+    import io, wave
+    with wave.open(io.BytesIO(wav_bytes)) as w:
+        return w.getnframes() / w.getframerate()
+
+
+def test_long_audio_is_split_under_sarvam_30s_limit_at_a_pause():
+    from app import voice_service as v
+    short = _wav([(10, 8000)])
+    assert v.split_wav(short) == [short]
+    assert v.split_wav(b"not a wav") == [b"not a wav"]
+    # 22 s speech, 0.5 s pause, 40 s speech: the first cut should land in the pause, not at 25 s
+    long = _wav([(22, 8000), (0.5, 0), (40, 8000)])
+    pieces = v.split_wav(long)
+    lengths = [_secs(p) for p in pieces]
+    assert all(s <= 25 for s in lengths) and len(pieces) == 3
+    assert 22 <= lengths[0] <= 22.5
+    assert abs(sum(lengths) - 62.5) < 0.01
+
+
+def test_stt_joins_transcripts_of_all_pieces(monkeypatch):
+    import asyncio
+    from app import voice_service as v
+    calls = []
+
+    async def fake_one(client, key, audio, filename, content_type, language):
+        calls.append(_secs(audio))
+        return {"status": "ok", "transcript": f"part{len(calls)}", "model": "saaras:v4"}
+
+    monkeypatch.setattr(v, "_stt_one", fake_one)
+    monkeypatch.setenv("SARVAM_API_KEY", "real-looking-key")
+    r = asyncio.run(v.speech_to_text(_wav([(60, 8000)]), "turn.wav", "audio/wav", "en-IN"))
+    assert r["status"] == "ok" and r["transcript"] == "part1 part2 part3" and r["pieces"] == 3
+    assert all(s <= 25 for s in calls)
+
+
 def test_postop_parser_and_number_words():
     f = e.parse_transcript("drain output 250 ml, NG tube 450 ml, urine output 90 ml, calf swelling").fields
     assert (f["drain_output_ml"], f["ng_output_ml"], f["urine_output_6h_ml"], f["dvt_signs"]) == (250, 450, 90, True)

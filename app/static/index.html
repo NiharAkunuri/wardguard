@@ -390,7 +390,8 @@ async function speak(text,{force=false,language=null,translate=true}={}){
 }
 
 // ---------------- microphone
-let rec=null,recText='',mediaRec=null,chunks=[],holding=false;
+let rec=null,recText='',mediaRec=null,chunks=[],holding=false,recTimer=null;
+const REC_MAX_S=180; // long turns are split into 25 s pieces on the server; stop at 3 min
 // ---- Wispr Flow mode: a web page cannot press Fn for you, so the mic click "arms" the text box;
 // Wispr types the dictation into it and we auto-send after a short pause.
 let wisprArmed=false,wisprTimer=null;
@@ -433,13 +434,17 @@ async function startRecorder(){
     const stream=await navigator.mediaDevices.getUserMedia({audio:true});
     chunks=[];mediaRec=new MediaRecorder(stream);
     mediaRec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
-    mediaRec.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());mic.classList.add('busy');
+    mediaRec.onstop=async()=>{clearInterval(recTimer);updateMicHint();stream.getTracks().forEach(t=>t.stop());mic.classList.add('busy');$('micHint').textContent='Transcribing with Sarvam…';
       try{const wav=await toWav16k(new Blob(chunks,{type:mediaRec.mimeType}));const fd=new FormData();fd.append('audio',wav,'turn.wav');fd.append('language',lang());
         const r=await api('/api/voice/stt',{method:'POST',body:fd});
-        if(r.status==='ok'&&r.transcript){await sendTurn(r.transcript,`Doctor (Sarvam ${r.model})`);refresh()}
+        if(r.status==='ok'&&r.transcript){await sendTurn(r.transcript,`Doctor (Sarvam ${r.model}${r.pieces>1?` · ${r.pieces} pieces`:''})`);refresh()}
         else{const m='Sarvam STT: '+(r.message||'no speech detected');toast(m);say('bad','Voice engine',m)}
-      }catch(e){toast('Recording failed: '+e.message)}finally{mic.classList.remove('busy')}};
+      }catch(e){toast('Recording failed: '+e.message)}finally{mic.classList.remove('busy');updateMicHint()}};
     mediaRec.start();
+    const t0=Date.now();
+    recTimer=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);
+      $('micHint').textContent=`● Recording ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}${s>=25?' · long turn, will be sent in pieces':''}`;
+      if(s>=REC_MAX_S){toast('Stopped at 3 minutes. Split the round into shorter turns.');stopTalk()}},250);
     if(!holding)mediaRec.stop();
   }catch(e){holding=false;mic.classList.remove('live');toast('Microphone blocked. Allow mic access (works on localhost or HTTPS).')}
 }

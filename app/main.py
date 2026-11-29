@@ -279,7 +279,7 @@ async def stt(audio: UploadFile = File(...), language: str = Form("en-IN")):
         return voice.KEY_NOT_SET
     data = await audio.read()
     if len(data) > 8 * 1024 * 1024:
-        return {"status": "error", "message": "Audio too long. Keep each push-to-talk turn under 30 seconds."}
+        return {"status": "error", "message": "Audio too long (over about 4 minutes). Split the round into shorter turns."}
     try:
         return await voice.speech_to_text(data, audio.filename or "turn.wav", audio.content_type or "audio/wav", language)
     except Exception as exc:  # network errors must not break the ward round
