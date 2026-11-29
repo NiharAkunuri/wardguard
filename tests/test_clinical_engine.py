@@ -137,6 +137,47 @@ def test_sarvam_tts_request_matches_docs():
     assert v.tts_attempts("bulbul:v4-flash", "simran_en_customer")[0] == ("bulbul:v4-flash", "simran_en_customer")
 
 
+def test_talkback_is_rewritten_for_speech():
+    from app import voice_service as v
+    t = v.speakable("Logged to HIS. RED escalation for Bed C-14. NEWS2 5–6, SpO2 96, RR 22.")
+    assert "C 14" in t and "C-14" not in t and "H I S" in t and "NEWS 2 5 to 6" in t and "S P O 2" in t
+    assert "respiratory rate 22" in t
+    assert v.speakable("his red skin") == "his red skin"  # only the upper-case abbreviations change
+
+
+def test_clinical_terms_survive_translation_in_english_sounds():
+    from app import voice_service as v
+    src = "Confirming Bed C-14: BP 92 by 60, pulse 118, temp 38.9, guarding and rigidity. Risk RED. Say confirm to escalate and log to HIS."
+    masked, table = v.protect_terms(src, "te-IN")
+    for word in ("guarding", "rigidity", "pulse", "temp", "HIS", "92 by 60", "C-14", "confirm to escalate"):
+        assert word not in masked
+    assert "If this is correct, say XQ" in masked  # clearer wording for the translator
+    # a fake "translation" that keeps tokens, writes one in Devanagari, and reorders words
+    fake = masked.replace("Confirming", "నిర్ధారణ").replace("XQ1 ", "एक्सक्यू1 ")
+    out = v.restore_terms(fake, table)
+    assert "గార్డింగ్" in out and "రిజిడిటీ" in out and "టెంపరేచర్" in out and "92 బై 60" in out and "హెచ్ ఐ ఎస్" in out
+    assert "XQ" not in out
+    assert v.restore_terms(masked.replace("XQ2", ""), table) is None  # a lost term means: speak English instead
+
+
+def test_tts_speaks_english_if_translation_mangles_terms(client, monkeypatch):
+    from app import voice_service as v
+    spoken = {}
+
+    async def fake_translate(text, target):
+        return {"status": "ok", "translated_text": "garbled without tokens"}
+
+    async def fake_tts(text, language):
+        spoken.update(text=text, language=language)
+        return {"status": "ok", "audio_base64": "", "model": "bulbul:v4-flash"}
+
+    monkeypatch.setenv("SARVAM_API_KEY", "real-looking-key")
+    monkeypatch.setattr(v, "translate", fake_translate)
+    monkeypatch.setattr(v, "text_to_speech", fake_tts)
+    r = client.post("/api/voice/tts", json={"text": "Logged to HIS for Bed C-14.", "language": "te-IN", "translate": True}).json()
+    assert r["status"] == "ok" and spoken == {"text": "Logged to H I S for Bed C 14.", "language": "en-IN"}
+
+
 def _wav(seconds_loud_quiet, rate=16000):
     """Build a 16 kHz mono WAV from [(seconds, amplitude), ...] segments."""
     import io, math, wave

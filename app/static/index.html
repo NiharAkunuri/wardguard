@@ -370,6 +370,8 @@ let audioEl=null;
 function ttsLang(l){return l==='codemix'?'hi-IN':l}
 function browserSpeak(text,l){
   if(!window.speechSynthesis)return false;
+  // say bed IDs and abbreviations the way a doctor would ("C 14", "H I S"), same as the Sarvam path
+  text=text.replace(/\b([CP])-(\d+)/g,'$1 $2').replace(/\bHIS\b/g,'H I S').replace(/\bNEWS2\b/g,'NEWS 2').replace(/\bSpO2\b/g,'S P O 2').replace(/\bqSOFA\b/g,'Q SOFA').replace(/\bRR\b/g,'respiratory rate').replace(/≥\s*/g,'at least ').replace(/(\d)\s*–\s*(\d)/g,'$1 to $2');
   try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=l;u.rate=1.02;
     const v=speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')===l)||speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')==='en-IN');if(v)u.voice=v;
     speechSynthesis.speak(u);return true}catch(e){return false}

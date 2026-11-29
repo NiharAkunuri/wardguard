@@ -291,12 +291,16 @@ async def tts(req: TTSRequest):
     if not voice.api_key():
         return voice.KEY_NOT_SET
     try:
-        text = req.text
+        # Talkback is rewritten for the ear (C 14, H I S) and, for other languages, translated
+        # with clinical terms kept in English sounds. If translation fails, speak English.
+        text, lang = voice.speakable(req.text), req.language
         if req.translate and voice.tts_lang(req.language) != "en-IN":
-            tr = await voice.translate(text, req.language)
+            tr = await voice.translate_for_speech(req.text, req.language)
             if tr.get("status") == "ok":
-                text = tr["translated_text"]
-        out = await voice.text_to_speech(text, req.language)
+                text, lang = tr["translated_text"], tr.get("language", req.language)
+            else:
+                lang = "en-IN"
+        out = await voice.text_to_speech(text, lang)
         out["spoken_text"] = text
         return out
     except Exception as exc:

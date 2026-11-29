@@ -237,3 +237,138 @@ def tts_body(text: str, lang: str, model: str, speaker: Optional[str]) -> Dict:
     if speaker:
         body["speaker"] = speaker
     return body
+
+
+# ---------------------------------------------------------------------------
+# Speech-friendly talkback
+#   1. speakable(): rewrite abbreviations the way a doctor says them aloud
+#      ("C-14" -> "C 14", "HIS" -> "H I S"), so TTS never says "C minus 14" or "his".
+#   2. translate_for_speech(): hide clinical terms and BP values behind tokens
+#      (XQ1, XQ2...) during translation, then put them back as English terms,
+#      written in Telugu / Hindi script where we have it. Doctors say "guarding",
+#      not the literal word for a sentry. If any token is lost, speak English instead.
+# ---------------------------------------------------------------------------
+
+import re  # noqa: E402
+
+_SPEAKABLE = [
+    (r"\b([CP])-(\d{1,3})\b", r"\1 \2"),
+    (r"≥\s*", "at least "),
+    (r"(\d)\s*–\s*(\d)", r"\1 to \2"),
+]
+
+# canonical English (spoken form), Telugu, Hindi. Longest patterns first.
+_TERMS = [
+    (r"6-hour urine output", "6 hour urine output", "6 గంటల యూరిన్ అవుట్‌పుట్", "6 घंटे का यूरिन आउटपुट"),
+    (r"SpO2 with oxygen status", "S P O 2 with oxygen status", "ఎస్ పి ఓ టూ, ఆక్సిజన్ స్టేటస్", "एस पी ओ टू, ऑक्सीजन स्टेटस"),
+    (r"consciousness level", "consciousness level", "కాన్షియస్‌నెస్ లెవెల్", "कॉन्शियसनेस लेवल"),
+    (r"respiratory rate|resp(?:iration)? rate|\bRR\b", "respiratory rate", "రెస్పిరేటరీ రేట్", "रेस्पिरेटरी रेट"),
+    (r"blood pressure|\bBP\b", "B P", "బీపీ", "बीपी"),
+    (r"temperature|\btemp\b", "temperature", "టెంపరేచర్", "टेम्परेचर"),
+    (r"rebound tenderness", "rebound tenderness", "రీబౌండ్ టెండర్‌నెస్", "रिबाउंड टेंडरनेस"),
+    (r"free fluid", "free fluid", "ఫ్రీ ఫ్లూయిడ్", "फ्री फ्लूइड"),
+    (r"calf swelling", "calf swelling", "కాఫ్ స్వెల్లింగ్", "काफ स्वेलिंग"),
+    (r"senior resident", "senior resident", "సీనియర్ రెసిడెంట్", "सीनियर रेज़िडेंट"),
+    (r"on room air", "on room air", "రూమ్ ఎయిర్ మీద", "रूम एयर पर"),
+    (r"on oxygen", "on oxygen", "ఆక్సిజన్ మీద", "ऑक्सीजन पर"),
+    (r"room air", "room air", "రూమ్ ఎయిర్", "रूम एयर"),
+    (r"urine output", "urine output", "యూరిన్ అవుట్‌పుట్", "यूरिन आउटपुट"),
+    (r"Wells DVT", "Wells D V T", "వెల్స్ డి వి టి", "वेल्स डी वी टी"),
+    (r"\bSpO2\b", "S P O 2", "ఎస్ పి ఓ టూ", "एस पी ओ टू"),
+    (r"\bNEWS2\b", "NEWS 2", "న్యూస్ టూ", "न्यूज़ टू"),
+    (r"\bqSOFA\b", "Q SOFA", "క్యూ సోఫా", "क्यू सोफ़ा"),
+    (r"\bDVT\b", "D V T", "డి వి టి", "डी वी टी"),
+    (r"\bAKI\b", "A K I", "ఎ కె ఐ", "ए के आई"),
+    (r"\bHIS\b", "H I S", "హెచ్ ఐ ఎస్", "एच आई एस"),
+    (r"\bISBAR\b", "I S BAR", "ఐ ఎస్ బార్", "आई एस बार"),
+    (r"\bNG\b", "N G", "ఎన్ జి", "एन जी"),
+    (r"\bguarding\b", "guarding", "గార్డింగ్", "गार्डिंग"),
+    (r"\brigidity\b", "rigidity", "రిజిడిటీ", "रिजिडिटी"),
+    (r"\bdistension\b", "distension", "డిస్టెన్షన్", "डिस्टेंशन"),
+    (r"\bpulse\b", "pulse", "పల్స్", "पल्स"),
+    (r"\boxygen\b", "oxygen", "ఆక్సిజన్", "ऑक्सीजन"),
+    (r"\bsepsis\b", "sepsis", "సెప్సిస్", "सेप्सिस"),
+    (r"\burine\b", "urine", "యూరిన్", "यूरिन"),
+    (r"\bdrain\b", "drain", "డ్రెయిన్", "ड्रेन"),
+    (r"\bconfirm\b", "confirm", "కన్ఫర్మ్", "कन्फर्म"),
+    (r"\bescalate\b", "escalate", "ఎస్కలేట్", "एस्केलेट"),
+    (r"\balert\b", "alert", "అలర్ట్", "अलर्ट"),
+    (r"\bconfused\b", "confused", "కన్ఫ్యూజ్డ్", "कन्फ्यूज़्ड"),
+    (r"\bRED\b", "RED", "రెడ్", "रेड"),
+    (r"\bAMBER\b", "AMBER", "యాంబర్", "एम्बर"),
+    (r"\bGREEN\b", "GREEN", "గ్రీన్", "ग्रीन"),
+    (r"\bml\b", "ml", "ఎం ఎల్", "एम एल"),
+]
+_BP_VALUE = r"\b(\d{2,3}) (?:by|over|/) (\d{2,3})\b"
+_BY = {"te-IN": "బై", "hi-IN": "बाय"}
+_TOKEN = "XQ{}"
+_TOKEN_NATIVE = "एक्सक्यू|ఎక్స్\u200c?క్యూ"
+
+
+def speakable(text: str) -> str:
+    """English talkback rewritten for the ear: bed IDs, abbreviations, ranges."""
+    for pat, rep in _SPEAKABLE:
+        text = re.sub(pat, rep, text)
+    for pat, en, _te, _hi in _TERMS:
+        text = re.sub(pat, en, text, flags=_flags(pat))
+    return text
+
+
+def _flags(pat: str) -> int:
+    """Upper-case abbreviations (HIS, RED, BP) match case-sensitively so "his" or "red skin" stay untouched."""
+    return 0 if re.sub(r"\\b", "", pat).isupper() else re.I
+
+
+# English that is clear to a listener but ambiguous to a translator, reworded before translation.
+_FOR_TRANSLATION = [
+    (r"Say confirm to (escalate and log|log) to HIS\.", r"If this is correct, say confirm. Then I will \1 to HIS."),
+]
+
+
+def protect_terms(text: str, lang: str) -> Tuple[str, Dict[str, str]]:
+    """Swap clinical terms and BP values for XQn tokens. Returns (text, token -> spoken form)."""
+    col = {"te-IN": 2, "hi-IN": 3}.get(lang, 1)
+    for pat, rep in _FOR_TRANSLATION:
+        text = re.sub(pat, rep, text)
+    for pat, rep in _SPEAKABLE:
+        text = re.sub(pat, rep, text)
+    table: Dict[str, str] = {}
+
+    def keep(spoken: str) -> str:
+        tok = _TOKEN.format(len(table) + 1)
+        table[tok] = spoken
+        return f" {tok} "
+
+    text = re.sub(_BP_VALUE, lambda m: keep(f"{m.group(1)} {_BY.get(lang, 'by')} {m.group(2)}"), text)
+    for row in _TERMS:
+        pat, spoken = row[0], row[col]
+        text = re.sub(pat, lambda _m, s=spoken: keep(s), text, flags=_flags(pat))
+    return re.sub(r"\s+", " ", text).strip(), table
+
+
+def restore_terms(translated: str, table: Dict[str, str]) -> Optional[str]:
+    """Put the clinical terms back. None if the translator lost or altered any token."""
+    out = translated
+    for tok in sorted(table, key=lambda t: -int(t[2:])):  # XQ12 before XQ1
+        # the translator sometimes writes the token in the target script (एक्सक्यू3, ఎక్స్‌క్యూ3)
+        pat = rf"(?:XQ|{_TOKEN_NATIVE})\s?{tok[2:]}(?!\d)"
+        if len(re.findall(pat, out)) != 1:
+            return None
+        out = re.sub(pat, table[tok], out)
+    return re.sub(r"\s+([,.।])", r"\1", re.sub(r"\s+", " ", out)).strip()
+
+
+async def translate_for_speech(text: str, target: str) -> Dict:
+    """Translate talkback for TTS, keeping clinical terms in English sounds."""
+    lang = tts_lang(target)
+    if lang == "en-IN":
+        return {"status": "ok", "translated_text": speakable(text), "protected": 0}
+    masked, table = protect_terms(text, lang)
+    tr = await translate(masked, lang)
+    if tr.get("status") != "ok":
+        return tr
+    restored = restore_terms(tr["translated_text"], table)
+    if restored is None:
+        log.warning("Sarvam Translate altered a protected term; speaking English instead")
+        return {"status": "ok", "translated_text": speakable(text), "fallback": "english", "language": "en-IN"}
+    return {"status": "ok", "translated_text": restored, "protected": len(table), "model": tr.get("model")}
