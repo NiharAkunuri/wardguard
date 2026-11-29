@@ -66,6 +66,14 @@ button{font:inherit}
 .mic.live{background:#e53935;animation:pl 1s infinite}
 .mic.busy{opacity:.6}
 .mic:disabled{background:var(--muted);cursor:not-allowed;box-shadow:none}
+.mic.wispr{background:#6d28d9;box-shadow:0 4px 14px rgba(109,40,217,.35)}
+.mic.wispr.armed{animation:wp 1.4s infinite}
+@keyframes wp{0%,100%{box-shadow:0 0 0 0 rgba(109,40,217,.55)}50%{box-shadow:0 0 0 9px rgba(109,40,217,0)}}
+.engine{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+.engine button{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:4px 11px;font-size:12.5px;cursor:pointer}
+.engine button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.engine button:disabled{opacity:.4;cursor:not-allowed}
+.typer input.wispr-armed{border-color:#6d28d9;box-shadow:0 0 0 3px rgba(109,40,217,.18)}
 .hint{font-size:13px;color:var(--muted)}
 .toggle{display:flex;align-items:center;gap:6px;font-size:13px;margin-top:4px}
 .sim{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
@@ -145,9 +153,16 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
     <div class="card">
       <div class="pt"><div><b id="pName">—</b><div class="hint" id="pMeta"></div></div><span class="allergy" id="pAllergy"></span></div>
       <div class="modes" id="modes"><button data-m="CASUALTY">Casualty / General</button><button data-m="POST_OP">Post-Op</button><button data-m="DISCHARGE">Discharge</button></div>
+      <div class="engine" id="engine" role="radiogroup" aria-label="Voice input engine">
+        <span class="hint">Voice input:</span>
+        <button data-e="browser" role="radio">🌐 Browser mic</button>
+        <button data-e="sarvam" role="radio">🇮🇳 Sarvam mic</button>
+        <button data-e="wispr" role="radio">✦ Wispr Flow</button>
+      </div>
       <div class="microw">
-        <button class="mic" id="mic" aria-label="Hold to talk">🎙</button>
-        <div><div style="font-weight:700">Hold to talk <span class="hint">(or hold Space)</span></div><div class="hint" id="micHint"></div>
+        <button class="mic" id="mic" aria-label="Talk">🎙</button>
+        <div><div style="font-weight:700" id="micTitle">Hold to talk <span class="hint">(or hold Space)</span></div><div class="hint" id="micHint"></div>
+        <div class="hint" id="ttsHint"></div>
         <label class="toggle"><input type="checkbox" id="talkback" checked> Spoken talkback</label></div>
       </div>
       <div class="sim" id="sim">
@@ -197,6 +212,7 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const S={config:{},beds:[],sel:'C-14',filter:'ALL',mode:{},convo:{},resp:{},sim:{},scripts:{},version:0,detail:null};
+const mic=$('mic');
 const store={get(k,d){try{return localStorage.getItem(k)??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 
 async function api(path,opts={}){
@@ -218,11 +234,29 @@ async function loadConfig(){
   $('keyState').textContent=S.config.sarvam_configured?`Key active (source: ${S.config.sarvam_key_source}).`:'No key set.';
 }
 function lang(){return $('lang').value}
+// Voice input engine: 'browser' (Web Speech), 'sarvam' (needs key), 'wispr' (Wispr Flow types into the box)
+function engine(){
+  let e=store.get('wg-engine',S.config.sarvam_configured?'sarvam':'browser');
+  if(e==='sarvam'&&!S.config.sarvam_configured)e='browser';
+  return e;
+}
+function setEngine(e){store.set('wg-engine',e);disarmWispr();updateMicHint()}
+document.querySelectorAll('#engine button').forEach(b=>b.onclick=()=>setEngine(b.dataset.e));
 function updateMicHint(){
-  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(S.config.sarvam_configured){$('micHint').textContent=`Records audio → Sarvam ${S.config.stt_model} (translate, ${lang()==='codemix'?'auto-detect':lang()})`;$('mic').disabled=false}
-  else if(SR){$('micHint').textContent='Browser speech recognition · en-IN (clinical English / Hinglish)';$('mic').disabled=false}
-  else{$('micHint').textContent='This browser has no speech recognition. Use Chrome/Edge, type below, or press Simulate.';$('mic').disabled=true}
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition, e=engine();
+  document.querySelectorAll('#engine button').forEach(b=>{b.classList.toggle('on',b.dataset.e===e);b.setAttribute('aria-checked',b.dataset.e===e);
+    if(b.dataset.e==='sarvam'){b.disabled=!S.config.sarvam_configured;b.title=S.config.sarvam_configured?'':'Add a Sarvam key in ⚙ Settings first'}});
+  mic.classList.toggle('wispr',e==='wispr');mic.disabled=false;
+  if(e==='wispr'){
+    $('micTitle').innerHTML='Click mic, then hold <b>Fn</b> <span class="hint">(Wispr Flow)</span>';
+    $('micHint').textContent='Wispr Flow types into the box below; WardGuard sends it automatically when you stop speaking.';
+  }else{
+    $('micTitle').innerHTML='Hold to talk <span class="hint">(or hold Space)</span>';
+    if(e==='sarvam')$('micHint').textContent=`Records audio → Sarvam ${S.config.stt_model} (translate, ${lang()==='codemix'?'auto-detect':lang()})`;
+    else if(SR)$('micHint').textContent='Browser speech recognition · en-IN (clinical English / Hinglish)';
+    else{$('micHint').textContent='This browser has no speech recognition. Use Chrome/Edge, Wispr Flow, type below, or press Simulate.';mic.disabled=true}
+  }
+  $('ttsHint').textContent=S.config.sarvam_configured?`Talkback voice: Sarvam ${S.config.tts_model}`:'Talkback voice: browser (add a Sarvam key for Bulbul)';
 }
 
 // ---------------- board
@@ -328,7 +362,13 @@ document.querySelectorAll('#sim button[data-t]').forEach(x=>x.onclick=async()=>{
   await refresh();
 });
 $('simBad').onclick=async()=>{await sendTurn('Sats 9 on room air','Doctor (simulated mishearing)');refresh()};
-$('typer').onsubmit=async e=>{e.preventDefault();const t=$('typeIn').value;$('typeIn').value='';await sendTurn(t);refresh()};
+$('typer').onsubmit=async e=>{
+  e.preventDefault();clearTimeout(wisprTimer);
+  const t=$('typeIn').value,viaWispr=wisprArmed&&engine()==='wispr';$('typeIn').value='';
+  await sendTurn(t,viaWispr?'Doctor (Wispr Flow)':'Doctor (typed)');
+  await refresh();
+  if(viaWispr)$('typeIn').focus(); // stay armed: next Fn-hold types straight into the box
+};
 $('confirmBtn').onclick=async()=>{
   say('doc','Doctor','[Confirm button]');
   const r=await api('/api/rounds/confirm',{method:'POST',body:JSON.stringify({bed_id:S.sel,voice_confirmed:false})});
@@ -372,11 +412,30 @@ $('audioBtn').onclick=async()=>{
 };
 
 // ---------------- microphone
-const mic=$('mic');let rec=null,recText='',mediaRec=null,chunks=[],holding=false;
+let rec=null,recText='',mediaRec=null,chunks=[],holding=false;
+// ---- Wispr Flow mode: a web page cannot press Fn for you, so the mic click "arms" the text box;
+// Wispr types the dictation into it and we auto-send after a short pause.
+let wisprArmed=false,wisprTimer=null;
+function armWispr(){
+  wisprArmed=true;mic.classList.add('armed');const t=$('typeIn');t.classList.add('wispr-armed');
+  t.placeholder='Wispr Flow ready: hold Fn and speak… (auto-sends when you stop)';t.value='';t.focus();
+  if(window.speechSynthesis)speechSynthesis.cancel();if(audioEl)audioEl.pause();
+}
+function disarmWispr(){
+  wisprArmed=false;clearTimeout(wisprTimer);mic.classList.remove('armed');const t=$('typeIn');t.classList.remove('wispr-armed');
+  t.placeholder='…or type what you would say, e.g. pulse 104, sats 95 on room air';
+}
+$('typeIn').addEventListener('input',()=>{
+  if(!(wisprArmed&&engine()==='wispr'))return;
+  clearTimeout(wisprTimer);
+  wisprTimer=setTimeout(()=>{if($('typeIn').value.trim())$('typer').requestSubmit()},1200);
+});
 function startTalk(){
-  if(holding||mic.disabled)return;holding=true;mic.classList.add('live');
+  if(mic.disabled)return;
+  if(engine()==='wispr'){wisprArmed?disarmWispr():armWispr();return}
+  if(holding)return;holding=true;mic.classList.add('live');
   if(window.speechSynthesis)speechSynthesis.cancel();
-  if(S.config.sarvam_configured)startRecorder();else startBrowserSR();
+  if(engine()==='sarvam')startRecorder();else startBrowserSR();
 }
 function stopTalk(){
   if(!holding)return;holding=false;mic.classList.remove('live');
@@ -418,7 +477,7 @@ async function toWav16k(blob){ // decode browser audio, resample to 16 kHz mono 
 }
 mic.addEventListener('pointerdown',e=>{e.preventDefault();startTalk()});
 ['pointerup','pointerleave','pointercancel'].forEach(ev=>mic.addEventListener(ev,stopTalk));
-document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){e.preventDefault();startTalk()}});
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&engine()!=='wispr'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){e.preventDefault();startTalk()}});
 document.addEventListener('keyup',e=>{if(e.code==='Space')stopTalk()});
 
 // ---------------- audit + live polling
