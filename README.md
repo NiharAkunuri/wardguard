@@ -102,7 +102,9 @@ A printable pack of all scenarios and safety checks is in `exhibits/04_scenario_
 
 **Temperature is in Fahrenheit**, as charted on Indian wards ("temp 102"). Celsius still works if you say "C" or give a value of 45 or below. Values are stored in Celsius, because NEWS2 bands are defined in Celsius, and read back exactly as spoken. An impossible value gets a specific re-check: *"temp 1014"* → "Did you mean 101.4 Fahrenheit?", and *"temp 38.9 F"* → "If you meant Celsius, say 38.9 C".
 
-**Teaching pearls** are produced by deterministic rules in `clinical_engine.teaching_pearl()`. No LLM is involved, and no patient data leaves the server. They appear on screen only after **Confirm** and are never read aloud.
+**Teaching pearls** are produced by deterministic rules in `clinical_engine.teaching_pearl()`. No LLM is involved, and no patient data leaves the server. They appear only after **Confirm**, when they are also read aloud in English after the confirmation. Untick *Read teaching pearl after confirm* if the patient or family can hear.
+
+**Reply language follows the speaker.** With the top bar on *Auto* (the default), WardGuard replies in the language the doctor last spoke. Sarvam STT reports the language it heard, and typed or Wispr text is recognised by its script. Saying "Confirm" keeps the round's language. Pick a fixed language in the top bar to override this.
 
 **Safety demo:** press **⚠ Misheard vital** (*"sats 9 on room air"*). It is rejected with a spoken re-check, nothing enters `clinical_entries`, and a `VALIDATION_REJECTED` row appears in the audit log and on the dashboard.
 

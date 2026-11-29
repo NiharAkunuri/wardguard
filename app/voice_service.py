@@ -254,6 +254,10 @@ import re  # noqa: E402
 _SPEAKABLE = [
     (r"\b([CP])-(\d{1,3})\b", r"\1 \2"),
     (r"≥\s*", "at least "),
+    (r"\s*⚠\s*", " Caution: "),
+    (r"ml/kg/h\b", "ml per kg per hour"),
+    (r"(\d) h\b", r"\1 hour"),
+    (r"\bHb\b", "H B"),
     (r"(\d) F\b", r"\1 Fahrenheit"),
     (r"(\d) C\b", r"\1 Celsius"),
     (r"(\d)\s*–\s*(\d)", r"\1 to \2"),

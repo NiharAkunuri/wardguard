@@ -132,8 +132,8 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
 <div class="top">
   <div class="logo"><i>✚</i>WardGuard <small>bedside co-pilot</small></div>
   <div class="spacer"></div>
-  <select id="lang" aria-label="Spoken language">
-    <option value="en-IN">English (India)</option><option value="codemix">Hinglish</option><option value="hi-IN">हिन्दी Hindi</option><option value="kn-IN">ಕನ್ನಡ Kannada</option><option value="ta-IN">தமிழ் Tamil</option><option value="te-IN">తెలుగు Telugu</option><option value="mr-IN">मराठी Marathi</option><option value="bn-IN">বাংলা Bengali</option><option value="gu-IN">ગુજરાતી Gujarati</option><option value="ml-IN">മലയാളം Malayalam</option><option value="pa-IN">ਪੰਜਾਬੀ Punjabi</option>
+  <select id="lang" aria-label="Reply language">
+    <option value="auto">Auto · reply in the language spoken</option><option value="en-IN">English (India)</option><option value="codemix">Hinglish</option><option value="hi-IN">हिन्दी Hindi</option><option value="kn-IN">ಕನ್ನಡ Kannada</option><option value="ta-IN">தமிழ் Tamil</option><option value="te-IN">తెలుగు Telugu</option><option value="mr-IN">मराठी Marathi</option><option value="bn-IN">বাংলা Bengali</option><option value="gu-IN">ગુજરાતી Gujarati</option><option value="ml-IN">മലയാളം Malayalam</option><option value="pa-IN">ਪੰਜਾਬੀ Punjabi</option>
   </select>
   <span class="status" id="status">Checking voice engine…</span>
   <button id="settingsBtn">⚙ Settings</button>
@@ -163,7 +163,7 @@ th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04
         <button class="mic" id="mic" aria-label="Talk">🎙</button>
         <div><div style="font-weight:700" id="micTitle">Hold to talk <span class="hint">(or hold Space)</span></div><div class="hint" id="micHint"></div>
         <div class="hint" id="ttsHint"></div>
-        <label class="toggle"><input type="checkbox" id="talkback" checked> Spoken talkback</label></div>
+        <label class="toggle"><input type="checkbox" id="talkback" checked> Spoken talkback</label> <label class="toggle"><input type="checkbox" id="speakPearl" checked> Read teaching pearl after confirm</label></div>
       </div>
       <div class="sim" id="sim">
         <button data-t="1">▶ Simulate Turn 1<br><small>bedside note</small></button>
@@ -229,6 +229,17 @@ async function loadConfig(){
   $('keyState').textContent=S.config.sarvam_configured?`Key active (source: ${S.config.sarvam_key_source}).`:'No key set.';
 }
 function lang(){return $('lang').value}
+// 'auto' replies in the language the doctor last spoke: Sarvam STT reports it; typed or Wispr text is
+// recognised by its script (Telugu, Devanagari…); Latin script is treated as English.
+const SCRIPT_LANG=[[/[\u0C00-\u0C7F]/,'te-IN'],[/[\u0900-\u097F]/,'hi-IN'],[/[\u0C80-\u0CFF]/,'kn-IN'],[/[\u0B80-\u0BFF]/,'ta-IN'],[/[\u0980-\u09FF]/,'bn-IN'],[/[\u0A80-\u0AFF]/,'gu-IN'],[/[\u0D00-\u0D7F]/,'ml-IN'],[/[\u0A00-\u0A7F]/,'pa-IN'],[/[\u0B00-\u0B7F]/,'od-IN']];
+const replyLangs={};
+function noteSpokenLang(text,detected){
+  if(/^\s*(confirm(ed)?|cancel|yes|ok(ay)?)\W*$/i.test(text))return; // "Confirm" keeps the language of the round
+  let l=detected&&detected!=='unknown'?detected:null;
+  if(!l){l='en-IN';for(const [re,c] of SCRIPT_LANG)if(re.test(text)){l=c;break}}
+  replyLangs[S.sel]=l;
+}
+function replyLang(){return lang()==='auto'?(replyLangs[S.sel]||'en-IN'):lang()}
 // Voice input engine: 'browser' (Web Speech), 'sarvam' (needs key), 'wispr' (Wispr Flow types into the box)
 function engine(){
   let e=store.get('wg-engine',S.config.sarvam_configured?'sarvam':'browser');
@@ -247,7 +258,7 @@ function updateMicHint(){
     $('micHint').textContent='Wispr Flow types into the box below; WardGuard sends it automatically when you stop speaking.';
   }else{
     $('micTitle').innerHTML='Hold to talk <span class="hint">(or hold Space)</span>';
-    if(e==='sarvam')$('micHint').textContent=`Records audio → Sarvam ${S.config.stt_model} (translate, ${lang()==='codemix'?'auto-detect':lang()})`;
+    if(e==='sarvam')$('micHint').textContent=`Records audio → Sarvam ${S.config.stt_model} (translate, ${['codemix','auto'].includes(lang())?'auto-detect':lang()})`;
     else if(SR)$('micHint').textContent='Browser speech recognition · en-IN (clinical English / Hinglish)';
     else{$('micHint').textContent='This browser has no speech recognition. Use Chrome/Edge, Wispr Flow, type below, or press Simulate.';mic.disabled=true}
   }
@@ -330,15 +341,15 @@ function renderConvo(){
   c.scrollTop=c.scrollHeight;
 }
 
-async function sendTurn(text,who='Doctor'){
+async function sendTurn(text,who='Doctor',detectedLang=null){
   text=(text||'').trim();if(!text)return;
-  say('doc',who,text);
+  say('doc',who,text);noteSpokenLang(text,detectedLang);
   let r;
   try{r=await api('/api/rounds/turn',{method:'POST',body:JSON.stringify({bed_id:S.sel,scenario_mode:mode(),transcript:text,language:lang()})})}
   catch(e){say('bad','Error',e.message);return}
   const cls={rejected:'bad',error:'bad',confirmed:'ok'}[r.status]||'ai';
   say(cls,'WardGuard · '+r.status.replace('_',' '),r.talkback);
-  speak(r.talkback);
+  speakReply(r);
   S.resp[S.sel]=r.status==='cancelled'?null:r;
   return r;
 }
@@ -364,7 +375,7 @@ $('typer').onsubmit=async e=>{
 $('confirmBtn').onclick=async()=>{
   say('doc','Doctor','[Confirm button]');
   const r=await api('/api/rounds/confirm',{method:'POST',body:JSON.stringify({bed_id:S.sel,voice_confirmed:false})});
-  say(r.status==='confirmed'?'ok':'ai','WardGuard · '+r.status,r.talkback);speak(r.talkback);S.resp[S.sel]=r;if(r.status==='confirmed')S.sim[S.sel]=3;refresh();
+  say(r.status==='confirmed'?'ok':'ai','WardGuard · '+r.status,r.talkback);speakReply(r);S.resp[S.sel]=r;if(r.status==='confirmed')S.sim[S.sel]=3;refresh();
 };
 $('cancelBtn').onclick=async()=>{await api('/api/rounds/cancel',{method:'POST',body:JSON.stringify({bed_id:S.sel})});S.resp[S.sel]=null;S.sim[S.sel]=0;say('ai','WardGuard','Draft cancelled. Nothing was saved.');renderWorkspace()};
 
@@ -374,24 +385,35 @@ function ttsLang(l){return l==='codemix'?'hi-IN':l}
 function browserSpeak(text,l){
   if(!window.speechSynthesis)return false;
   // say bed IDs and abbreviations the way a doctor would ("C 14", "H I S"), same as the Sarvam path
-  text=text.replace(/\b([CP])-(\d+)/g,'$1 $2').replace(/\bHIS\b/g,'H I S').replace(/\bNEWS2\b/g,'NEWS 2').replace(/\bSpO2\b/g,'S P O 2').replace(/\bqSOFA\b/g,'Q SOFA').replace(/\bRR\b/g,'respiratory rate').replace(/≥\s*/g,'at least ').replace(/(\d)\s*–\s*(\d)/g,'$1 to $2');
-  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=l;u.rate=1.02;
+  text=text.replace(/\b([CP])-(\d+)/g,'$1 $2').replace(/\bHIS\b/g,'H I S').replace(/\bNEWS2\b/g,'NEWS 2').replace(/\bSpO2\b/g,'S P O 2').replace(/\bqSOFA\b/g,'Q SOFA').replace(/\bRR\b/g,'respiratory rate').replace(/≥\s*/g,'at least ').replace(/(\d)\s*–\s*(\d)/g,'$1 to $2').replace(/\s*⚠\s*/g,' Caution: ').replace(/(\d) h\b/g,'$1 hour').replace(/ml\/kg\/h\b/g,'ml per kg per hour').replace(/\bHb\b/g,'H B').replace(/(\d) F\b/g,'$1 Fahrenheit').replace(/(\d) C\b/g,'$1 Celsius');
+  return new Promise(done=>{try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=l;u.rate=1.02;u.onend=u.onerror=()=>done(true);
     const v=speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')===l)||speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')==='en-IN');if(v)u.voice=v;
-    speechSynthesis.speak(u);return true}catch(e){return false}
+    speechSynthesis.speak(u)}catch(e){done(false)}});
 }
 async function speak(text,{force=false,language=null,translate=true}={}){
+  // resolves when playback has finished, so the teaching pearl can follow the confirmation
   if(!force&&!$('talkback').checked)return;
-  const l=language||lang();
+  const l=language||replyLang();
   if(S.config.sarvam_configured){
     try{const r=await api('/api/voice/tts',{method:'POST',body:JSON.stringify({text,language:l,translate:translate&&ttsLang(l)!=='en-IN'})});
       if(r.status==='ok'){
-        $('ttsHint').textContent=`Talkback voice: Sarvam ${r.model}${r.speaker?' · '+r.speaker:''} ✓`;$('ttsHint').style.color='';
-        if(audioEl)audioEl.pause();audioEl=new Audio('data:audio/wav;base64,'+r.audio_base64);
-        await audioEl.play().catch(()=>{$('ttsHint').textContent='Sarvam audio blocked by the browser: click anywhere on the page once, then retry.'});return}
+        $('ttsHint').textContent=`Talkback voice: Sarvam ${r.model}${r.speaker?' · '+r.speaker:''} · ${r.language} ✓`;$('ttsHint').style.color='';
+        if(audioEl)audioEl.pause();const a=audioEl=new Audio('data:audio/wav;base64,'+r.audio_base64);
+        await new Promise(done=>{a.onended=a.onpause=done;a.play().catch(()=>{$('ttsHint').textContent='Sarvam audio blocked by the browser: click anywhere on the page once, then retry.';done()})});return}
       $('ttsHint').textContent='⚠ Sarvam TTS failed, using browser voice. Sarvam said: '+(r.message||r.status);$('ttsHint').style.color='var(--red)';
     }catch(e){$('ttsHint').textContent='⚠ Sarvam TTS unreachable, using browser voice.';$('ttsHint').style.color='var(--red)'}
   }
-  browserSpeak(text,language?ttsLang(l):'en-IN');
+  await browserSpeak(text,language?ttsLang(language):'en-IN');
+}
+// Talkback in the doctor's language; after a confirmed round, the teaching pearl follows in English
+// (drug names and guideline terms are not machine-translated, for safety).
+let speakSeq=0; // bumped whenever newer speech or the mic takes over, so a stale pearl never plays
+async function speakReply(r){
+  const my=++speakSeq;
+  await speak(r.talkback);
+  if(my!==speakSeq)return;
+  const pearl=r.status==='confirmed'&&r.assessment&&r.assessment.teaching_pearl;
+  if(pearl&&$('talkback').checked&&$('speakPearl').checked)await speak('Teaching point. '+pearl,{language:'en-IN',translate:false});
 }
 
 // ---------------- microphone
@@ -403,7 +425,7 @@ let wisprArmed=false,wisprTimer=null;
 function armWispr(){
   wisprArmed=true;mic.classList.add('armed');const t=$('typeIn');t.classList.add('wispr-armed');
   t.placeholder='Wispr Flow ready: hold Fn and speak… (auto-sends when you stop)';t.value='';t.focus();
-  if(window.speechSynthesis)speechSynthesis.cancel();if(audioEl)audioEl.pause();
+  speakSeq++;if(window.speechSynthesis)speechSynthesis.cancel();if(audioEl)audioEl.pause();
 }
 function disarmWispr(){
   wisprArmed=false;clearTimeout(wisprTimer);mic.classList.remove('armed');const t=$('typeIn');t.classList.remove('wispr-armed');
@@ -418,7 +440,7 @@ function startTalk(){
   if(mic.disabled)return;
   if(engine()==='wispr'){wisprArmed?disarmWispr():armWispr();return}
   if(holding)return;holding=true;mic.classList.add('live');
-  if(window.speechSynthesis)speechSynthesis.cancel();
+  speakSeq++;if(window.speechSynthesis)speechSynthesis.cancel();if(audioEl)audioEl.pause(); // talking over WardGuard stops it
   if(engine()==='sarvam')startRecorder();else startBrowserSR();
 }
 function stopTalk(){
@@ -442,7 +464,7 @@ async function startRecorder(){
     mediaRec.onstop=async()=>{clearInterval(recTimer);updateMicHint();stream.getTracks().forEach(t=>t.stop());mic.classList.add('busy');$('micHint').textContent='Transcribing with Sarvam…';
       try{const wav=await toWav16k(new Blob(chunks,{type:mediaRec.mimeType}));const fd=new FormData();fd.append('audio',wav,'turn.wav');fd.append('language',lang());
         const r=await api('/api/voice/stt',{method:'POST',body:fd});
-        if(r.status==='ok'&&r.transcript){await sendTurn(r.transcript,`Doctor (Sarvam ${r.model}${r.pieces>1?` · ${r.pieces} pieces`:''})`);refresh()}
+        if(r.status==='ok'&&r.transcript){await sendTurn(r.transcript,`Doctor (Sarvam ${r.model}${r.detected_language?' · heard '+r.detected_language:''}${r.pieces>1?` · ${r.pieces} pieces`:''})`,r.detected_language);refresh()}
         else{const m='Sarvam STT: '+(r.message||'no speech detected');toast(m);say('bad','Voice engine',m)}
       }catch(e){toast('Recording failed: '+e.message)}finally{mic.classList.remove('busy');updateMicHint()}};
     mediaRec.start();
@@ -484,8 +506,8 @@ $('mClose').onclick=()=>$('modal').classList.add('hidden');
 $('mSave').onclick=async()=>{const k=$('keyIn').value.trim();if(!k)return;try{await api('/api/config/sarvam-key',{method:'POST',body:JSON.stringify({api_key:k})});$('keyIn').value='';await loadConfig();toast('Sarvam key active')}catch(e){toast('Key rejected: '+e.message)}};
 $('mClear').onclick=async()=>{await api('/api/config/sarvam-key',{method:'DELETE'});await loadConfig();toast('Runtime key removed')};
 $('resetBtn').onclick=async()=>{if(!confirm('Reset the demo? This wipes all rounds, escalations and audit rows and reseeds the 6 beds.'))return;await api('/api/demo/reset',{method:'POST'});S.convo={};S.resp={};S.sim={};S.mode={};lastAuditTop=0;S.sel='C-14';await refresh();renderConvo();toast('Demo reset')};
-$('lang').value=store.get('wg-lang','en-IN');
-$('lang').onchange=()=>{store.set('wg-lang',lang());updateMicHint()};
+$('lang').value=store.get('wg-reply-lang','auto');
+$('lang').onchange=()=>{store.set('wg-reply-lang',lang());updateMicHint()};
 if(window.speechSynthesis)speechSynthesis.onvoiceschanged=()=>{};
 
 (async function init(){

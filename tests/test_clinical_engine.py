@@ -168,6 +168,11 @@ def test_talkback_is_rewritten_for_speech():
     assert "C 14" in t and "C-14" not in t and "H I S" in t and "NEWS 2 5 to 6" in t and "S P O 2" in t
     assert "respiratory rate 22" in t
     assert v.speakable("temp 102 F, temp 38.9 C") == "temperature 102 Fahrenheit, temperature 38.9 Celsius"
+    pearl = e.teaching_pearl(e.assess(dict(NORMAL, respiration_rate=22, systolic_bp=92, diastolic_bp=60,
+                                           abdomen_flags=["rigidity"], consciousness_acvpu="C"), "CASUALTY", CASUALTY_BED),
+                             {"abdomen_flags": ["rigidity"]}, "CASUALTY", CASUALTY_BED)
+    spoken = v.speakable(pearl)
+    assert "⚠" not in spoken and "Caution: Penicillin allergy" in spoken and "within 1 hour" in spoken and "at least 2" in spoken
     assert v.speakable("his red skin") == "his red skin"  # only the upper-case abbreviations change
 
 
