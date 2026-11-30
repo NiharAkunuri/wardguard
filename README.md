@@ -13,6 +13,8 @@ It covers two ward settings: **Casualty / General** and **Post-Op**. A discharge
 
 > Built for Scaler × Wispr Flow "India Runs on Voice", Round 2: Healthcare Access.
 
+**▶ Demo video:** [WardGuard demo on YouTube](https://youtu.be/urdh0dRkUxM) (4 min 42 s)
+
 ---
 
 ## Run it (zero keys needed)
