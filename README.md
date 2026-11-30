@@ -35,14 +35,6 @@ Then open **http://localhost:8000**. The live database dashboard is at **http://
 
 Use Chrome or Edge for live mic input; Firefox has no Web Speech recognition. You don't need a mic at all: every scenario has **▶ Simulate Turn** buttons, and you can also type a turn.
 
-### Round 2 API-key guideline checklist
-| Guideline | How WardGuard meets it |
-|---|---|
-| No working keys needed; never commit real keys | No keys in the repo or its history. `.env` is in `.gitignore` and `.dockerignore` |
-| `.env.example` lists every env variable with placeholders | All 7 variables the code reads are listed. A test (`test_env_example_lists_every_variable_the_code_reads`) fails if one is ever missing |
-| Starts with `docker compose up` and shows the main screen without `.env` or real keys | Compose defaults every variable (`${SARVAM_API_KEY:-}`), and the ward board loads with all 6 beds |
-| A feature that needs a key shows "key not set" | Top-bar badge reads *"Sarvam Voice API: Key not set"*. `/api/voice/*` returns HTTP 200 `{"status":"key_not_set"}`. Placeholder values copied from `.env.example` are also treated as *not set* |
-
 ## Optional: Sarvam AI voice (better Indian-language STT and TTS)
 
 1. Create a key at **dashboard.sarvam.ai → API Keys**.
