@@ -124,6 +124,7 @@ def demo_reset():
     with _drafts_lock:
         _drafts.clear()
     db.reset_demo()
+    voice.set_runtime_key(None)  # back to zero-key mode; a key from .env still applies
     return {"status": "reset", "beds": db.list_beds()}
 
 

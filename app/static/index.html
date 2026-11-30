@@ -215,6 +215,8 @@ async function api(path,opts={}){
   const ct=r.headers.get('content-type')||'';
   const data=ct.includes('json')?await r.json():await r.blob();
   if(!r.ok&&!(data&&data.status))throw new Error((data&&data.detail)||r.statusText);
+  // Server lost its key (restart or reset) while the pill still says Active: re-read the real status.
+  if(data&&data.status==='key_not_set'&&S.config&&S.config.sarvam_configured)loadConfig();
   return data;
 }
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
@@ -505,7 +507,7 @@ $('settingsBtn').onclick=()=>$('modal').classList.remove('hidden');
 $('mClose').onclick=()=>$('modal').classList.add('hidden');
 $('mSave').onclick=async()=>{const k=$('keyIn').value.trim();if(!k)return;try{await api('/api/config/sarvam-key',{method:'POST',body:JSON.stringify({api_key:k})});$('keyIn').value='';await loadConfig();toast('Sarvam key active')}catch(e){toast('Key rejected: '+e.message)}};
 $('mClear').onclick=async()=>{await api('/api/config/sarvam-key',{method:'DELETE'});await loadConfig();toast('Runtime key removed')};
-$('resetBtn').onclick=async()=>{if(!confirm('Reset the demo? This wipes all rounds, escalations and audit rows and reseeds the 6 beds.'))return;await api('/api/demo/reset',{method:'POST'});S.convo={};S.resp={};S.sim={};S.mode={};lastAuditTop=0;S.sel='C-14';await refresh();renderConvo();toast('Demo reset')};
+$('resetBtn').onclick=async()=>{if(!confirm('Reset the demo? This wipes all rounds, escalations and audit rows, removes a Sarvam key entered in Settings, and reseeds the 6 beds.'))return;await api('/api/demo/reset',{method:'POST'});S.convo={};S.resp={};S.sim={};S.mode={};lastAuditTop=0;S.sel='C-14';await loadConfig();await refresh();renderConvo();toast('Demo reset')};
 $('lang').value=store.get('wg-reply-lang','auto');
 $('lang').onchange=()=>{store.set('wg-reply-lang',lang());updateMicHint()};
 if(window.speechSynthesis)speechSynthesis.onvoiceschanged=()=>{};
