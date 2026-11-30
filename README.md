@@ -98,8 +98,6 @@ You can read these aloud with the mic, type them, or play them with **▶ Simula
 2. *"Temp 98.4, patient is alert, urine output 400 ml in 6 hours, no calf swelling, drain output 40 ml"* → NEWS2 **0**, **GREEN**.
 3. *"Confirm"* → logged to HIS with **no escalation**.
 
-A printable pack of all scenarios and safety checks is in `exhibits/04_scenario_pack.html`.
-
 **Temperature is in Fahrenheit**, as charted on Indian wards ("temp 102"). Celsius still works if you say "C" or give a value of 45 or below. Values are stored in Celsius, because NEWS2 bands are defined in Celsius, and read back exactly as spoken. An impossible value gets a specific re-check: *"temp 1014"* → "Did you mean 101.4 Fahrenheit?", and *"temp 38.9 F"* → "If you meant Celsius, say 38.9 C".
 
 **Teaching pearls** are produced by deterministic rules in `clinical_engine.teaching_pearl()`. No LLM is involved, and no patient data leaves the server. They appear only after **Confirm**, when they are also read aloud in English after the confirmation. Untick *Read teaching pearl after confirm* if the patient or family can hear.
@@ -145,7 +143,6 @@ app/voice_service.py    Sarvam STT / TTS / Translate with key_not_set handling a
 app/static/index.html   ward UI: bed board, voice panel, scores, ISBAR, audit log
 app/static/dashboard.html  live view of all 4 tables with row/cell change highlighting
 tests/                  pytest: scoring maths, DB sanctity, zero-key boot, all 4 scenarios
-exhibits/               explainer + design mockups made before the build
 ```
 
 ## Limitations (honest notes for judges)

@@ -7,3 +7,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 .DS_Store
+
+# Local-only material (pitch deck, guides, mockups) and editor settings
+exhibits/
+.claude/
