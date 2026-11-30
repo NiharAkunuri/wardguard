@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WardGuard Scenario Pack</title>
+<style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#16202b;--muted:#5b6876;--line:#e2e6eb;--chip:#eef1f4;
+  --red:#c62828;--redbg:#fdecec;--amber:#b26a00;--amberbg:#fff4e0;--green:#2e7d32;--greenbg:#e9f6ea;--blue:#1d5fbf;--bluebg:#eaf1fc}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1419;--card:#171e26;--ink:#e6ebf0;--muted:#9aa7b4;--line:#28323d;--chip:#212a34;
+  --red:#ff7b7b;--redbg:#3a1d1f;--amber:#ffb84d;--amberbg:#3a2c14;--green:#7bd389;--greenbg:#173022;--blue:#8ab4ff;--bluebg:#1a2a44}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:880px;margin:0 auto;padding:28px 16px 48px}
+h1{font-size:26px;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 22px}
+h2{font-size:18px;margin:30px 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:0 0 14px;break-inside:avoid}
+.card h3{margin:0 0 2px;font-size:16.5px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.meta{color:var(--muted);font-size:13.5px;margin:0 0 12px}
+.badge{font-size:12px;font-weight:700;letter-spacing:.3px;padding:2px 9px;border-radius:999px}
+.RED{color:var(--red);background:var(--redbg)}.AMBER{color:var(--amber);background:var(--amberbg)}.GREEN{color:var(--green);background:var(--greenbg)}
+ol.turns{margin:0;padding:0;list-style:none;counter-reset:t}
+ol.turns li{counter-increment:t;display:grid;grid-template-columns:28px 1fr;gap:4px 10px;margin:0 0 10px}
+ol.turns li::before{content:counter(t);grid-row:span 2;width:24px;height:24px;border-radius:50%;background:var(--chip);
+  display:grid;place-items:center;font-size:12.5px;font-weight:700;color:var(--muted)}
+.say{font-weight:600}
+.say::before{content:"🎙 ";font-weight:400}
+.reply{color:var(--muted);font-size:14px}
+.reply::before{content:"WardGuard: ";font-weight:600;color:var(--blue)}
+.result{background:var(--chip);border-radius:8px;padding:9px 12px;font-size:14px;margin-top:4px}
+.result b{color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12.5px;color:var(--muted);font-weight:600;background:var(--chip)}
+tr:last-child td{border-bottom:0}
+.wrap{overflow-x:auto}
+.steps{margin:0;padding-left:20px}.steps li{margin:0 0 4px}
+code{background:var(--chip);padding:1px 6px;border-radius:5px;font-size:13px}
+.note{border-left:3px solid var(--blue);background:var(--bluebg);padding:10px 14px;border-radius:0 8px 8px 0;font-size:14px}
+@media print{body{background:#fff}.card,table{border-color:#ccc}main{padding:0}}
+</style>
+</head>
+<body>
+<main>
+<h1>WardGuard Scenario Pack</h1>
+<p class="sub">Four ward rounds and four safety checks you can run in the app at <code>http://localhost:8000</code>. Covers Casualty / General and Post-Op wards.</p>
+
+<div class="card">
+  <h3>How to run any scenario</h3>
+  <ol class="steps">
+    <li>Click <b>↺ Reset Demo</b> so every bed starts fresh.</li>
+    <li>Click the bed on the Ward Command Board. The ward mode is picked for you.</li>
+    <li>Run each turn in one of three ways: press <b>▶ Simulate Turn 1 → 2 → 3</b>, hold the mic and speak the line, or type it and press Enter.</li>
+    <li>Leave the top bar on <b>Auto</b>: WardGuard replies in the language you speak.</li>
+    <li>Say temperature in <b>Fahrenheit</b> ("temp 102"). Celsius works too if you say "C" or the value is 45 or below.</li>
+    <li>Keep <code>/dashboard</code> open in a second tab to watch the database rows change live.</li>
+  </ol>
+</div>
+
+<h2>At a glance</h2>
+<div class="wrap"><table>
+  <tr><th>#</th><th>Bed</th><th>Ward</th><th>Patient</th><th>Outcome</th><th>What it shows</th></tr>
+  <tr><td>1</td><td>C-14</td><td>Casualty</td><td>Ramesh Kumar, 58M</td><td><span class="badge RED">RED</span></td><td>Hinglish input, sepsis + acute abdomen, allergy warning</td></tr>
+  <tr><td>2</td><td>C-08</td><td>General medical</td><td>Suresh Gowda, 67M</td><td><span class="badge AMBER">AMBER</span></td><td>Oxygen alone adds 2 to NEWS2</td></tr>
+  <tr><td>3</td><td>P-22</td><td>Post-Op</td><td>Kavita Devi, 62F</td><td><span class="badge RED">RED</span></td><td>Low NEWS2 but 3 post-op red flags</td></tr>
+  <tr><td>4</td><td>P-15</td><td>Post-Op</td><td>Lakshmi Narayanan, 71F</td><td><span class="badge GREEN">GREEN</span></td><td>Clean round, logged with no escalation</td></tr>
+</table></div>
+
+<h2>Ward rounds</h2>
+
+<div class="card">
+  <h3>1 · Bed C-14, Casualty <span class="badge RED">RED</span></h3>
+  <p class="meta">Ramesh Kumar, 58M · high fever and abdominal pain · penicillin allergy</p>
+  <ol class="turns">
+    <li><span class="say">"Bed C-14, BP 92 by 60, pulse 118, temp 102, pet mein guarding aur rigidity hai, skin thandi aur clammy"</span>
+        <span class="reply">I still need respiratory rate, SpO2 with oxygen status and consciousness level.</span></li>
+    <li><span class="say">"Resp rate 22, sats 96 on room air, patient is alert"</span>
+        <span class="reply">Reads every number back. NEWS2 is 7, qSOFA 2. Risk RED. Say confirm to escalate.</span></li>
+    <li><span class="say">"Confirm"</span>
+        <span class="reply">Logged to HIS. RED escalation sent to the senior resident.</span></li>
+  </ol>
+  <div class="result"><b>Look for:</b> after the confirmation, WardGuard reads the teaching pearl aloud in English. C-14 jumps to the top of the board. The ISBAR card lists lactate, blood cultures, amylase, erect chest X-ray and USG abdomen. The teaching tip warns against piperacillin-tazobactam because of the penicillin allergy.</div>
+</div>
+
+<div class="card">
+  <h3>2 · Bed C-08, General medical <span class="badge AMBER">AMBER</span></h3>
+  <p class="meta">Suresh Gowda, 67M · community-acquired pneumonia · admission NEWS2 was 4</p>
+  <ol class="turns">
+    <li><span class="say">"Bed C-08, resp rate 22, sats 94 on 2 litres oxygen, pulse 96"</span>
+        <span class="reply">I still need blood pressure, consciousness level and temperature.</span></li>
+    <li><span class="say">"BP 118 by 74, temp 100.2, patient is alert"</span>
+        <span class="reply">NEWS2 is 6, qSOFA 1. Risk AMBER. Say confirm to escalate.</span></li>
+    <li><span class="say">"Confirm"</span>
+        <span class="reply">Logged to HIS. AMBER escalation sent to the senior resident.</span></li>
+  </ol>
+  <div class="result"><b>Look for:</b> the score breakdown shows oxygen adding 2 points. NEWS2 rose from 4 to 6, which means review within 1 hour and hourly observations.</div>
+</div>
+
+<div class="card">
+  <h3>3 · Bed P-22, Post-Op <span class="badge RED">RED</span></h3>
+  <p class="meta">Kavita Devi, 62F · day 2 after laparotomy · sulfa allergy</p>
+  <ol class="turns">
+    <li><span class="say">"Bed P-22, left calf swelling and tenderness, urine output 90 ml in 6 hours, drain output 250 ml"</span>
+        <span class="reply">I still need respiratory rate, SpO2 with oxygen status, blood pressure, pulse, consciousness level and temperature.</span></li>
+    <li><span class="say">"BP 108 by 70, pulse 104, resp rate 20, sats 95 on room air, temp 100, alert"</span>
+        <span class="reply">NEWS2 is 3, Wells DVT high, AKI flag on. Risk RED.</span></li>
+    <li><span class="say">"Confirm"</span>
+        <span class="reply">Logged to HIS. RED escalation sent to the senior resident.</span></li>
+  </ol>
+  <div class="result"><b>Look for:</b> NEWS2 alone would call this patient low risk. WardGuard flags RED because of 3 post-op red flags: likely DVT, AKI (oliguria) and high drain output. The labs requested include Doppler, D-dimer, creatinine and repeat Hb.</div>
+</div>
+
+<div class="card">
+  <h3>4 · Bed P-15, Post-Op <span class="badge GREEN">GREEN</span></h3>
+  <p class="meta">Lakshmi Narayanan, 71F · day 3 after hip replacement</p>
+  <ol class="turns">
+    <li><span class="say">"Bed P-15, BP 130 by 80, pulse 82, resp rate 16, sats 97 on room air"</span>
+        <span class="reply">I still need consciousness level, temperature and 6-hour urine output.</span></li>
+    <li><span class="say">"Temp 98.4, patient is alert, urine output 400 ml in 6 hours, no calf swelling, drain output 40 ml"</span>
+        <span class="reply">NEWS2 is 0. Risk GREEN. Say confirm to log to HIS.</span></li>
+    <li><span class="say">"Confirm"</span>
+        <span class="reply">Logged to HIS for Bed P-15. No escalation needed.</span></li>
+  </ol>
+  <div class="result"><b>Look for:</b> a clinical entry and HIS write-back appear on the dashboard, but no escalation row. "No calf swelling" is read as a negative finding, not a positive one.</div>
+</div>
+
+<h2>Safety checks</h2>
+<div class="wrap"><table>
+  <tr><th>Try this</th><th>Where</th><th>What WardGuard does</th></tr>
+  <tr><td>Press <b>⚠ Misheard vital</b>, or say <i>"sats 9 on room air"</i></td><td>Any bed</td><td>Rejects it: "I heard SpO2 9, which is not physiologically possible. Please repeat the SpO2." Nothing is saved, and a <code>VALIDATION_REJECTED</code> row appears in the audit log.</td></tr>
+  <tr><td>Say <i>"temp 1014"</i> (the decimal point got lost)</td><td>Any bed</td><td>Rejects it: "I heard temperature 1014. Did you mean 101.4 Fahrenheit? Nothing was recorded." It never guesses the decimal.</td></tr>
+  <tr><td>Say <i>"Bed P-22 pulse 90"</i> while C-14 is open</td><td>C-14</td><td>Rejects the wrong bed: "You said Bed P-22, but Bed C-14 is open. Nothing was recorded."</td></tr>
+  <tr><td>Say <i>"Confirm"</i> before giving any vitals</td><td>Any bed</td><td>"Nothing to confirm yet. Please finish the round first."</td></tr>
+  <tr><td>Say <i>"Cancel"</i> halfway through a round</td><td>Any bed</td><td>Clears the draft. Nothing is written to the database.</td></tr>
+</table></div>
+
+<h2>Speaking in Hindi or Telugu</h2>
+<div class="note">This needs a Sarvam key and the <b>🇮🇳 Sarvam mic</b>. Leave the top bar on Auto, and WardGuard replies in the language you speak. Say the numbers in English. These lines are untested, so run them once before recording. If WardGuard asks for a value again, check the English translation in the conversation bubble.</div>
+<div class="card" style="margin-top:12px">
+  <h3>Bed C-14 in Telugu</h3>
+  <ol class="turns">
+    <li><span class="say">"Bed C-14, BP 92 by 60, pulse 118, jvaram 102, kadupulo guarding, rigidity undi, charmam challaga, chemataga undi"</span><span class="reply">Same as scenario 1, turn 1.</span></li>
+    <li><span class="say">"Swasa rate 22, sats 96 room air lo, patient spruha lo unnaru"</span><span class="reply">NEWS2 7, RED.</span></li>
+    <li><span class="say">"Confirm"</span><span class="reply">RED escalation sent.</span></li>
+  </ol>
+</div>
+<div class="card">
+  <h3>Bed C-14 in Hindi</h3>
+  <ol class="turns">
+    <li><span class="say">"Bed C-14, BP 92 by 60, pulse 118, bukhaar 102, pet mein guarding aur rigidity hai, skin thandi aur chipchipi hai"</span><span class="reply">Same as scenario 1, turn 1.</span></li>
+    <li><span class="say">"Saans ki rate 22, sats 96 room air par, mareez hosh mein hai"</span><span class="reply">NEWS2 7, RED.</span></li>
+    <li><span class="say">"Confirm"</span><span class="reply">RED escalation sent.</span></li>
+  </ol>
+</div>
+</main>
+</body>
+</html>
