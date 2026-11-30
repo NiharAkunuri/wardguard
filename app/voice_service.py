@@ -27,7 +27,7 @@ DEFAULT_SPEAKER = {"bulbul:v4-flash": "shubh_enhi_ads", "bulbul:v3": "shubh"}
 KEY_NOT_SET = {"status": "key_not_set", "message": "Sarvam API key not set — using local browser voice fallback."}
 
 STT_KEYTERMS = ["NEWS2", "qSOFA", "GCS", "SpO2", "room air", "guarding", "rigidity", "distension", "free fluid",
-                "clammy", "DVT", "calf swelling", "NG tube", "drain output", "oliguria", "AKI", "ISBAR"]
+                "clammy", "DVT", "calf swelling", "NG tube", "drain output", "oliguria", "AKI", "ISBAR", "confirm"]
 
 # Languages Sarvam accepts as BCP-47 codes. Hinglish is spoken back in Hindi.
 SARVAM_LANGS = {"en-IN", "hi-IN", "kn-IN", "ta-IN", "te-IN", "mr-IN", "bn-IN", "gu-IN", "ml-IN", "pa-IN", "od-IN"}

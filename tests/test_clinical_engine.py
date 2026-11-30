@@ -449,3 +449,73 @@ def test_spoken_bed_numbers_keep_leading_zero():
 def test_bed_mismatch_is_rejected(client):
     r = client.post("/api/rounds/turn", json={"bed_id": "C-14", "scenario_mode": "CASUALTY", "transcript": "Bed P-22 pulse 90"})
     assert r.json()["status"] == "rejected"
+
+
+SPOKEN_C14 = ("So basically the BP is 92 by 60, temperature 102, pulse is 118, respiratory rate is 22, "
+              "SpO2 is 96 on room air. There's no confusion, patient is alert. NEWS2 and qSOFA are to be calculated.")
+
+
+def _turn(client, bed, text, mode="CASUALTY"):
+    return client.post("/api/rounds/turn", json={"bed_id": bed, "transcript": text, "scenario_mode": mode}).json()
+
+
+@pytest.mark.parametrize("reply", ["Okay.", "OK", "Yes", "Yes, that's correct.", "Correct", "Haan ji", "Confirm.", "Conform",
+                                   "Confirmed", "Kanfarm", "Comfirm", "Confirm it please", "Yes confirm",
+                                   "Confirm, log it to HIS and escalate to senior", "कन्फर्म", "కన్ఫర్మ్"])
+def test_short_yes_after_readback_confirms_the_round(client, reply):
+    client.post("/api/demo/reset")
+    t1 = _turn(client, "C-14", SPOKEN_C14)
+    assert t1["status"] == "awaiting_confirm" and t1["assessment"]["news2"] == 7
+    t2 = _turn(client, "C-14", reply)
+    assert t2["status"] == "confirmed", t2
+    assert client.get("/api/audit").json()[0]["action_type"] == "HIS_WRITEBACK"
+
+
+@pytest.mark.parametrize("reply", ["Okay wait", "No", "Not yet", "Yes but pulse is 120 wait", "Hmm", "Don't confirm",
+                                   "Combine", "Okay, the patient is drowsy"])
+def test_unclear_reply_keeps_waiting_and_never_says_no_values(client, reply):
+    client.post("/api/demo/reset")
+    _turn(client, "C-14", SPOKEN_C14)
+    t2 = _turn(client, "C-14", reply)
+    assert t2["status"] != "confirmed"
+    assert "didn't catch" not in t2["talkback"]
+    # the draft survives: confirm still works afterwards
+    assert _turn(client, "C-14", "confirm")["status"] == "confirmed"
+
+
+def test_okay_before_any_readback_does_not_confirm(client):
+    client.post("/api/demo/reset")
+    t = _turn(client, "C-14", "Okay")
+    assert t["status"] != "confirmed"
+    assert client.get("/api/escalations?bed_id=C-14").json() == []
+
+
+def test_correction_after_readback_rescores_instead_of_confirming(client):
+    client.post("/api/demo/reset")
+    _turn(client, "C-14", SPOKEN_C14)
+    t = _turn(client, "C-14", "pulse 90")
+    assert t["status"] == "awaiting_confirm" and "pulse 90" in t["talkback"]
+
+
+@pytest.mark.parametrize("bed", ["C-14", "C-08", "P-22", "P-15"])
+@pytest.mark.parametrize("final", ["confirm", "Confirm.", "Okay", "Yes, log it to HIS"])
+def test_every_original_scenario_confirms_by_voice(client, bed, final):
+    client.post("/api/demo/reset")
+    s = e.DEMO_SCRIPTS[bed]
+    *rounds, _ = s["turns"]
+    for t in rounds:
+        r = _turn(client, bed, t, s["scenario"])
+        assert "didn't catch" not in r["talkback"], (t, r)
+    assert r["status"] == "awaiting_confirm", r
+    done = _turn(client, bed, final, s["scenario"])
+    assert done["status"] == "confirmed", done
+    assert client.get("/api/audit").json()[0]["action_type"] == "HIS_WRITEBACK"
+    # the bed board shows the scored result, and a second confirm has nothing left to confirm
+    again = _turn(client, bed, "confirm", s["scenario"])
+    assert again["status"] == "need_more" and "Nothing is waiting" in again["talkback"]
+
+
+def test_confirm_after_server_restart_asks_for_the_round_again(client):
+    client.post("/api/demo/reset")
+    r = _turn(client, "C-14", "confirm")
+    assert r["status"] == "need_more" and "say the round again" in r["talkback"]

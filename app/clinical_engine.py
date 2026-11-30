@@ -12,6 +12,7 @@ Contents
 """
 from __future__ import annotations
 
+import difflib
 import re
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional, Tuple
@@ -165,9 +166,41 @@ def normalise(text: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
+_CONFIRM_WORDS = {"confirm", "confirmed", "confirming", "confirmation", "conform", "conformed", "kanfarm",
+                  "kanform", "conferm", "comfirm", "confirms", "कन्फर्म", "కన్ఫర్మ్", "కన్ఫామ్"}
+_NEGATION = re.compile(r"\b(?:no|not|dont|don't|do not|wait|stop|cancel|wrong|incorrect|change|hold on|mat|vaddu)\b")
+_AFFIRM_START = {"yes", "yeah", "yep", "ok", "okay", "okey", "correct", "right", "sure", "approved", "haan", "han",
+                 "ha", "avunu", "sari", "theek", "thik", "fine", "good", "proceed", "done", "go"}
+_AFFIRM_WORDS = _AFFIRM_START | {"ji", "hai", "that's", "that", "is", "it's", "its", "all", "ahead", "please",
+                                 "log", "it", "save", "the", "values", "are", "to", "his", "and", "escalate", "send",
+                                 "senior", "sir", "madam"}
+
+
+def _words(text: str) -> List[str]:
+    return re.sub(r"[^\w'\s\u0900-\u0DFF]", " ", text.lower()).split()
+
+
+def _is_confirm_word(w: str) -> bool:
+    if w in _CONFIRM_WORDS:
+        return True
+    return len(w) >= 6 and w[0] in "ck" and difflib.SequenceMatcher(None, w, "confirm").ratio() >= 0.8
+
+
 def is_confirm(text: str) -> bool:
-    t = re.sub(r"[^a-z\s]", " ", text.lower()).split()
-    return 0 < len(t) <= 6 and any(w in ("confirm", "confirmed", "confirming") for w in t) and not any(w in ("dont", "don", "not", "no", "cancel") for w in t)
+    """An explicit spoken 'confirm' (tolerant of common STT spellings), with no negation and no numbers."""
+    t = _words(text)
+    if not t or len(t) > 12 or re.search(r"\d", text) or _NEGATION.search(" ".join(t)):
+        return False
+    return any(_is_confirm_word(w) for w in t)
+
+
+def is_affirm(text: str) -> bool:
+    """A short spoken yes ('okay', 'yes that's correct', 'haan ji'), accepted ONLY while a read-back is
+    awaiting confirmation. Any digit, negation or unrelated word means it is not an affirmation."""
+    t = _words(text)
+    if not t or len(t) > 8 or re.search(r"\d", text) or _NEGATION.search(" ".join(t)):
+        return False
+    return t[0] in _AFFIRM_START and all(w in _AFFIRM_WORDS for w in t)
 
 
 def is_cancel(text: str) -> bool:

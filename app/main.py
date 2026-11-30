@@ -208,10 +208,14 @@ def round_turn(req: TurnRequest):
             _drafts.pop(req.bed_id, None)
             return _turn_response("cancelled", req.bed_id, f"Draft cleared for Bed {req.bed_id}. Start the round again.")
 
+        if draft["status"] == "awaiting_confirm" and engine.is_affirm(text):
+            return _do_confirm(bed, draft, voice_confirmed=True)
+
         if engine.is_confirm(text):
             if draft["status"] == "awaiting_confirm":
                 return _do_confirm(bed, draft, voice_confirmed=True)
-            return _turn_response("need_more", req.bed_id, f"Nothing to confirm yet for Bed {req.bed_id}. Please finish the round first.",
+            return _turn_response("need_more", req.bed_id, (f"Nothing is waiting to be confirmed for Bed {req.bed_id}. Please say the round again."
+                                   if not draft["fields"] else f"Nothing to confirm yet for Bed {req.bed_id}. Please finish the round first."),
                                   missing=engine.missing_fields(req.scenario_mode, draft["fields"]), fields=draft["fields"])
 
         parsed = engine.parse_transcript(text, req.scenario_mode)
@@ -221,6 +225,10 @@ def round_turn(req: TurnRequest):
             return _turn_response("rejected", req.bed_id, msg, errors=[{"field": "bed_id", "value": parsed.mentioned_bed, "rule": "must match open bed"}])
 
         if not parsed.fields and not parsed.negated_abdomen:
+            if draft["status"] == "awaiting_confirm":
+                return _turn_response("awaiting_confirm", req.bed_id,
+                                      f"Still waiting to log Bed {req.bed_id}. Say confirm to save it, say cancel to discard, or say a corrected value.",
+                                      fields=draft["fields"], missing=[], assessment=draft["assessment"].to_dict() if draft["assessment"] else None)
             return _turn_response("no_fields", req.bed_id, f"I didn't catch any clinical values for Bed {req.bed_id}. Please repeat.",
                                   fields=draft["fields"], missing=engine.missing_fields(req.scenario_mode, draft["fields"]))
 
